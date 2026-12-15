@@ -1,4 +1,4 @@
-# MAKUMAKUBOT Status
+# Makumabot Status
 
 公開用のRailwayステータスページです。ワークスペース内のプロジェクト・サービスを読み取り専用で取得し、60秒間隔で表示を更新します。
 
