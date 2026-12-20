@@ -40,116 +40,201 @@ _monitor_task = None
 
 PAGE = r"""<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101013"><meta name="description" content="Makumabot のサービス稼働状況"><title>Makumabot Status</title><link rel="icon" type="image/png" href="https://makumakubotmini.up.railway.app/icons/favicon-32.png?v=4">
+<meta name="theme-color" content="#0e0e12"><meta name="description" content="Makumabot のサービス稼働状況。Bot、公式サイト、ダッシュボード、ドキュメント、APIなどの状態を確認できます。">
+<meta name="robots" content="index,follow,noai,noimageai"><title>Makumabot Status｜サービス稼働状況</title>
+<link rel="icon" type="image/png" href="https://makumabot.up.railway.app/icons/favicon-32.png?v=4">
+<link rel="canonical" href="https://makumabot-status.up.railway.app/">
 <style>
-:root{color-scheme:dark;--coral:#f76b69;--coral-deep:#e55450;--bg:#101013;--card:#17171c;--card2:#1d1d23;--ink:#f7f5f2;--muted:#b8b3ad;--line:rgba(247,107,105,.4);--green:#34c98e;--red:#ff6b7a;--yellow:#fbbf24;--blue:#7aa7ff}
-*{box-sizing:border-box}html{min-height:100%;background:var(--bg)}body{margin:0;min-height:100vh;overflow-x:hidden;color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(circle at 85% -5%,rgba(247,107,105,.18),transparent 42%),var(--bg);position:relative}
-body:before{content:"";position:fixed;inset:0;pointer-events:none;background-image:radial-gradient(rgba(247,107,105,.16) 1.2px,transparent 1.3px);background-size:26px 26px;opacity:.5}
-main{position:relative;z-index:1;max-width:1000px;margin:0 auto;padding:26px 22px 52px}
-.top{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:14px;border-bottom:2px solid var(--coral)}
-.brand{display:flex;align-items:center;gap:10px;font-size:14px;letter-spacing:.08em;font-weight:850}.brand .logo{width:40px;height:40px;border-radius:10px;object-fit:cover;flex:none}.brand small{display:block;font-size:10px;letter-spacing:.22em;color:var(--coral);font-weight:800}
-.updated{color:var(--muted);font-size:12px}.top-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.controls{display:flex;gap:7px}
-.controls button,.category-filter{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:99px;padding:7px 13px;font:inherit;font-size:11px;font-weight:700;cursor:pointer;min-height:36px}
-.controls button:hover,.category-filter:hover{border-color:var(--coral)}
-.category-filters{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 12px}.category-filter{color:var(--muted)}.category-filter.active{background:var(--coral);border-color:var(--coral);color:#fff}
-.hero{text-align:center;padding:30px 18px 26px;margin:22px 0;background:var(--card);border:2.5px solid var(--coral);border-radius:36px;position:relative}
-.hero:after{content:"";position:absolute;left:64px;bottom:-16px;width:28px;height:28px;background:var(--card);border-right:2.5px solid var(--coral);border-bottom:2.5px solid var(--coral);transform:rotate(48deg) skew(12deg,12deg);border-bottom-right-radius:6px}
-.hero .check{position:absolute;right:22px;bottom:18px;width:34px;height:34px;border-radius:50%;background:#fff;color:#101013;display:grid;place-items:center;font-weight:900;font-size:18px}
-.mascot{width:104px;height:104px;margin:0 auto 8px;display:grid;place-items:center}
-h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.03em;margin:0 0 4px}.sub{color:var(--muted);margin:0;font-size:14px}
-.content{animation:rise .6s cubic-bezier(.2,.8,.2,1) both}@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-.overview{border:2px solid var(--line);background:var(--card);border-radius:24px 24px 24px 8px;padding:18px 20px;display:flex;align-items:center;gap:15px;margin:26px 0 14px}
-.pulse{width:13px;height:13px;border-radius:50%;background:var(--green);box-shadow:0 0 0 6px rgba(52,201,142,.18);flex:none;animation:pulse 2.2s infinite}.overview.bad .pulse{background:var(--red);box-shadow:0 0 0 6px rgba(255,107,122,.18)}.overview.warn .pulse{background:var(--yellow);box-shadow:0 0 0 6px rgba(251,191,36,.18)}@keyframes pulse{50%{box-shadow:0 0 0 10px transparent}}
-.overview strong{font-size:18px;display:block}.overview small{color:var(--muted)}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin:0 0 14px}.stat{padding:14px 15px;border:1.5px solid var(--line);background:var(--card);border-radius:20px 20px 20px 6px}.stat span{display:block;color:var(--muted);font-size:11px}.stat b{font-size:27px;font-weight:800}
-.legend{display:flex;flex-wrap:wrap;gap:8px 15px;padding:11px 13px;margin:0 0 14px;border-radius:16px;background:var(--card);border:1.5px solid var(--line)}.legend-item{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}.legend-dot{width:9px;height:9px;border-radius:50%;flex:none}
-h2{font-size:16px;margin:30px 0 10px;display:inline-flex;align-items:center;background:var(--coral);color:#fff;padding:5px 16px;border-radius:99px 99px 99px 6px;font-weight:800}
-.section-note{font-size:12px;color:var(--muted);margin:0 0 12px}
-.project{border:1.5px solid var(--line);background:var(--card);border-radius:24px 24px 24px 8px;padding:16px 18px;margin:10px 0;position:relative}
-.project-head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap}.project h3{margin:0;font-size:15px}.project-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.count{font-size:11px;color:var(--muted);background:var(--card2);padding:3px 9px;border-radius:99px}.project-status{font-size:10px;color:var(--muted);background:var(--card2);border-radius:99px;padding:3px 8px}
-.service{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px 14px;padding:12px 1px;border-top:1px solid rgba(247,107,105,.18)}
-.service-name{font-weight:600;overflow-wrap:anywhere;font-size:14px}
-.service-track{grid-column:1/-1;height:16px;border-radius:99px;background:#26262e;overflow:hidden;position:relative}
-.service-fill{height:100%;width:100%;border-radius:99px;background:var(--bar);transition:width .35s ease,background-color .35s ease}
-.service-fill.deploying{background:linear-gradient(90deg,#f2bd58,#ffe2a3,#f2bd58);background-size:200% 100%;animation:barflow 1.8s linear infinite}@keyframes barflow{to{background-position:200% 0}}
-.service-track:after{content:attr(data-latency);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;color:#fff;text-shadow:0 1px 2px #000}
-.history{grid-column:1/-1;padding:2px 0 5px}.history-title{font-size:10px;color:var(--muted);font-weight:700;margin-bottom:4px}
-.uptime{font-size:10px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}.latency-label{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
-.event{display:flex;gap:8px;align-items:baseline;font-size:11px;color:var(--muted);padding:2px 0;flex-wrap:wrap}.event time{font-variant-numeric:tabular-nums;white-space:nowrap}.event b{font-weight:650;color:var(--ink)}.no-events{font-size:10px;color:var(--muted)}
-.pill{white-space:nowrap;font-size:11px;font-weight:700;padding:4px 10px;border-radius:99px;background:#2a2a32;color:var(--muted)}
-.pill.online{background:rgba(52,201,142,.16);color:#5ee0ae}.pill.error{background:rgba(255,107,122,.16);color:#ff9ba6}.pill.deploying{background:rgba(251,191,36,.16);color:#fcd34d}.pill.sleeping{background:rgba(122,167,255,.16);color:#a9c5ff}
-.timeline{border:1.5px solid var(--line);border-radius:24px 24px 24px 8px;padding:6px 16px;background:var(--card)}
-.timeline-item{display:grid;grid-template-columns:150px 10px minmax(0,1fr);gap:10px;padding:10px 0;border-bottom:1px solid rgba(247,107,105,.18)}.timeline-item:last-child{border:0}
-.timeline-time{font-size:11px;color:var(--muted)}.timeline-dot{width:9px;height:9px;border-radius:50%;background:var(--coral);margin-top:5px}.timeline-item.failure .timeline-dot{background:var(--red)}.timeline-item.recovery .timeline-dot{background:var(--green)}
-.timeline-message{font-size:12px;overflow-wrap:anywhere}.timeline-message b{display:block}.timeline-message small{color:var(--muted)}
-.heartbeat-card,.engine-card{border:1.5px solid var(--line);border-radius:20px 20px 20px 6px;background:var(--card);padding:13px 15px;margin:9px 0}
-.heartbeat-head,.engine-head{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;font-weight:700;flex-wrap:wrap}
-.heartbeat-state,.engine-state{font-size:11px;border-radius:99px;padding:4px 9px;background:#2a2a32;color:var(--muted);white-space:nowrap}
-.heartbeat-state.online,.engine-state.online{background:rgba(52,201,142,.16);color:#5ee0ae}.engine-state.error{background:rgba(255,107,122,.16);color:#ff9ba6}
-.heartbeat-state.disconnected,.heartbeat-state.stale{background:rgba(251,191,36,.16);color:#fcd34d}
-.heartbeat-meta,.engine-meta{font-size:11px;color:var(--muted);margin-top:6px;overflow-wrap:anywhere}
-a.engine-meta{color:var(--coral);display:inline-block}
-.trust-panel{margin:26px 0 14px;padding:14px 16px;border:1.5px solid var(--line);border-radius:20px 20px 20px 6px;background:var(--card);color:var(--muted);font-size:12px}
-.trust-panel b{display:block;color:var(--ink);font-size:13px;margin-bottom:4px}.trust-panel p{margin:3px 0}
-.incident-panel{margin:0 0 14px;padding:13px 15px;border:1.5px solid rgba(255,107,122,.5);border-radius:20px 20px 20px 6px;background:rgba(255,107,122,.08)}
-.incident-panel[hidden]{display:none}.incident-panel b{display:block;color:#ff9ba6;font-size:13px;margin-bottom:5px}.incident-item{font-size:12px;color:#ffc4ca;padding:3px 0;overflow-wrap:anywhere}
-.stale-panel{display:none;margin:0 0 14px;padding:10px 13px;border-radius:16px;background:rgba(251,191,36,.12);border:1.5px solid rgba(251,191,36,.45);color:#fcd34d;font-size:12px}.stale-panel.show{display:block}
-.maintenance{display:none;border:1.5px solid rgba(251,191,36,.5);background:rgba(251,191,36,.1);color:#fde68a;border-radius:20px 20px 20px 6px;padding:13px 16px;margin:0 0 14px;font-size:13px}
-.maintenance.show{display:block}.maintenance b{display:block;font-size:14px;margin-bottom:2px}
-.empty,.notice{color:var(--muted);font-size:12px}.notice{border:1.5px solid var(--line);border-radius:16px;padding:12px;margin-top:16px;background:var(--card)}
-footer{text-align:center;margin-top:30px;padding-top:16px;border-top:2px solid var(--coral);color:var(--muted);font-size:11px}
-body.light{color-scheme:light;--bg:#fff8f5;--card:#ffffff;--card2:#fff1ec;--ink:#241d1d;--muted:#6f625f;--line:rgba(229,84,80,.45)}
-body.light .service-track{background:#f3e2dd}body.light .pill,body.light .heartbeat-state,body.light .engine-state{background:#f6ece8}
-body.light .pill.online,body.light .heartbeat-state.online,body.light .engine-state.online{color:#0f7a52}
-body.light .incident-item{color:#8c2f3a}body.light .incident-panel b{color:#b33744}
-body.light .stale-panel{color:#8a5b00}body.light .maintenance{color:#7a5410}
-@media(max-width:620px){main{padding:18px 13px 40px}.hero{padding:24px 14px 22px;border-radius:28px}.mascot{width:88px;height:88px}.stats{grid-template-columns:repeat(2,1fr)}.overview{padding:15px}.project{padding:13px 14px}.timeline-item{grid-template-columns:10px minmax(0,1fr)}.timeline-time{grid-column:2}.timeline-dot{grid-row:1/3}.brand small{display:none}}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition:none!important}}
+:root{color-scheme:dark;--coral:#f76b69;--coral2:#ff8a80;--bg:#0e0e12;--card:#17171e;--card2:#1e1e27;--ink:#f7f5f2;--muted:#b9b3ad;--line:rgba(247,107,105,.32);--green:#34c98e;--red:#ff6b7a;--yellow:#fbbf24}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-height:100vh;overflow-x:hidden;background:radial-gradient(circle at 88% -8%,rgba(247,107,105,.22),transparent 44%),radial-gradient(circle at -10% 30%,rgba(247,107,105,.1),transparent 40%),var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.45;background-image:radial-gradient(rgba(247,107,105,.15) 1.2px,transparent 1.3px);background-size:26px 26px}
+a{color:inherit}main{position:relative;z-index:1;max-width:1040px;margin:0 auto;padding:0 20px 56px}
+header.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(14,14,18,.78);border-bottom:1px solid var(--line)}
+.top-in{max-width:1040px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:850;letter-spacing:.04em}.brand img{width:38px;height:38px;border-radius:11px}.brand small{display:block;font-size:10px;letter-spacing:.24em;color:var(--coral);font-weight:800;line-height:1.2}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}nav a{text-decoration:none;color:var(--muted);font-size:12.5px;font-weight:700;padding:7px 9px;border-radius:99px}nav a:hover{color:var(--ink);background:var(--card2)}
+.controls{display:flex;gap:6px}.controls button{border:1.5px solid var(--line);background:transparent;color:var(--ink);border-radius:99px;padding:6px 12px;font:inherit;font-size:11px;font-weight:700;cursor:pointer;min-height:34px}
+.hero{position:relative;overflow:hidden;margin:26px 0 18px;padding:34px 30px;border:2px solid var(--coral);border-radius:32px;background:linear-gradient(135deg,rgba(247,107,105,.16),transparent 55%),var(--card);animation:rise .55s cubic-bezier(.2,.8,.2,1) both}
+.hero:after{content:"© Makumabot";position:absolute;right:16px;bottom:10px;font-size:10px;color:rgba(247,245,242,.45);letter-spacing:.08em}
+.hero .cube{position:absolute;right:18px;top:-52px;width:150px;height:150px;border-radius:42px;background:linear-gradient(135deg,var(--coral2),#d94e4a);transform:rotate(18deg);opacity:.28}
+.hero-in{position:relative;display:flex;gap:20px;align-items:center;flex-wrap:wrap}.hero img.logo{width:92px;height:92px;border-radius:24px;box-shadow:0 14px 34px rgba(0,0,0,.4)}
+h1{font-size:clamp(28px,5vw,42px);margin:0;letter-spacing:-.02em;line-height:1.25}.sub{color:var(--muted);margin:6px 0 0;max-width:620px}
+.overall{display:flex;align-items:center;gap:14px;margin:0 0 14px;padding:18px 20px;border:1.5px solid var(--line);border-radius:24px;background:var(--card);animation:rise .55s .05s cubic-bezier(.2,.8,.2,1) both}
+.pulse{width:14px;height:14px;border-radius:50%;background:var(--yellow);box-shadow:0 0 0 6px rgba(251,191,36,.16);flex:none;animation:pulse 2.2s infinite}
+.overall.ok .pulse{background:var(--green);box-shadow:0 0 0 6px rgba(52,201,142,.16)}.overall.bad .pulse{background:var(--red);box-shadow:0 0 0 6px rgba(255,107,122,.16)}
+@keyframes pulse{50%{box-shadow:0 0 0 11px transparent}}@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.overall strong{font-size:19px;display:block}.overall small{color:var(--muted);display:block}
+.refresh{margin-left:auto;border:0;background:var(--coral);color:#fff;border-radius:99px;padding:9px 16px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;min-height:38px;flex:none}.refresh:active{transform:scale(.97)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin:0 0 8px}.stat{padding:15px 16px;border:1.5px solid var(--line);border-radius:22px;background:var(--card)}.stat span{display:block;color:var(--muted);font-size:11px;font-weight:700}.stat b{font-size:24px;font-weight:850;overflow-wrap:anywhere}
+h2{font-size:19px;margin:32px 0 6px;display:flex;align-items:center;gap:9px}h2 img{width:26px;height:26px}.note{color:var(--muted);font-size:12.5px;margin:0 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.svc{border:1.5px solid var(--line);border-radius:24px;background:var(--card);padding:17px 18px;display:flex;flex-direction:column;gap:8px;transition:transform .18s ease,border-color .18s ease;animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
+.svc:hover{transform:translateY(-2px);border-color:var(--coral)}
+.svc-head{display:flex;align-items:center;gap:11px}.svc-head img{width:34px;height:34px;flex:none}.svc-head h3{margin:0;font-size:15.5px;flex:1;overflow-wrap:anywhere}
+.pill{white-space:nowrap;font-size:11px;font-weight:800;padding:4px 11px;border-radius:99px;background:#2a2a34;color:var(--muted)}
+.pill.online{background:rgba(52,201,142,.16);color:#5ee0ae}.pill.error{background:rgba(255,107,122,.16);color:#ff9ba6}.pill.checking{background:rgba(251,191,36,.16);color:#fcd34d}
+.svc p{margin:0;color:var(--muted);font-size:12.5px;flex:1}
+.svc-meta{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.svc a.open{align-self:flex-start;text-decoration:none;font-size:12px;font-weight:800;color:var(--coral2);padding:6px 0}
+.bar{height:8px;border-radius:99px;background:#26262f;overflow:hidden}.bar i{display:block;height:100%;border-radius:99px;background:var(--green);transition:width .4s ease}.bar i.slow{background:var(--yellow)}.bar i.down{background:var(--red);width:100%!important}
+.panel{border:1.5px solid var(--line);border-radius:24px;background:var(--card);padding:17px 19px;margin:12px 0}.panel b{display:block;margin-bottom:5px}.panel p{margin:3px 0;color:var(--muted);font-size:13px}
+.panel.alert{border-color:rgba(255,107,122,.55);background:rgba(255,107,122,.07)}.panel.alert b{color:#ff9ba6}
+.links{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}.links a{text-decoration:none;font-weight:800;font-size:13px;padding:10px 16px;border-radius:99px;border:1.5px solid var(--line)}.links a.primary{background:var(--coral);border-color:var(--coral);color:#fff}
+.timeline{border:1.5px solid var(--line);border-radius:24px;background:var(--card);padding:6px 18px}
+.tl{display:grid;grid-template-columns:158px 10px minmax(0,1fr);gap:11px;padding:11px 0;border-bottom:1px solid rgba(247,107,105,.16)}.tl:last-child{border:0}
+.tl time{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}.tl i{width:9px;height:9px;border-radius:50%;background:var(--coral);margin-top:6px}.tl.failure i{background:var(--red)}.tl.recovery i{background:var(--green)}
+.tl div{font-size:12.5px;overflow-wrap:anywhere}.tl small{display:block;color:var(--muted)}
+.empty{color:var(--muted);font-size:12.5px;padding:12px 2px}
+footer{margin-top:36px;padding-top:18px;border-top:1.5px solid var(--line);color:var(--muted);font-size:11.5px;display:flex;gap:14px;flex-wrap:wrap;justify-content:space-between}
+footer a{color:var(--muted);display:inline-block;padding:6px 2px}
+body.light{color-scheme:light;--bg:#fff8f5;--card:#fff;--card2:#fff1ec;--ink:#241d1d;--muted:#6f625f;--line:rgba(229,84,80,.4)}
+body.light header.top{background:rgba(255,248,245,.85)}body.light .bar{background:#f3e2dd}body.light .pill{background:#f6ece8}body.light .pill.online{color:#0f7a52}
+@media(max-width:640px){main{padding:0 13px 44px}.top-in{padding:9px 13px}nav{order:3;width:100%;margin-left:0;overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px}nav a{white-space:nowrap}.hero{padding:24px 19px;border-radius:26px}.hero img.logo{width:70px;height:70px}.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.overall{flex-wrap:wrap}.refresh{margin-left:0}.tl{grid-template-columns:10px minmax(0,1fr)}.tl time{grid-column:2}.tl i{grid-row:1/3}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important;scroll-behavior:auto!important}}
 </style></head><body>
+<header class="top"><div class="top-in">
+<a class="brand" href="https://makumabot.up.railway.app/"><img src="https://makumabot.up.railway.app/icons/mk.png?v=4" alt=""><span>Makumabot<small>STATUS</small></span></a>
+<nav aria-label="Makumabot">
+<a href="https://makumabot.up.railway.app/" data-ja="公式サイト" data-en="Official site">公式サイト</a>
+<a href="https://makumabot.up.railway.app/links" data-ja="リンク一覧" data-en="Links">リンク一覧</a>
+<a href="https://makumabot.up.railway.app/developers" data-ja="ドキュメント" data-en="Docs">ドキュメント</a>
+<a href="https://discord.gg/B2vHwmTkAK" data-ja="サポート" data-en="Support">サポート</a>
+</nav>
+<div class="controls"><button id="themeToggle" type="button">ライト</button><button id="langToggle" type="button">EN</button></div>
+</div></header>
 <main>
-<div class="top"><div class="brand"><img class="logo" src="https://makumakubotmini.up.railway.app/icons/mk.png?v=4" alt=""><span>Makumabot<small>STATUS</small></span></div><div class="top-actions"><div class="updated" id="updated">状態を取得しています…</div><div class="controls"><button id="themeToggle" type="button">ライトモード</button><button id="langToggle" type="button">EN</button></div></div></div>
-<header class="hero"><div class="mascot"><img src="https://makumakubotmini.up.railway.app/icons/mk.png?v=4" alt="" width="104" height="104" style="border-radius:24px"></div><h1>サービス稼働状況</h1><p class="sub">Makumabot と関連サービスの状態を、60秒ごとに確認しています。</p></header>
-<section class="content">
-<div class="overview" id="overall"><i class="pulse"></i><div><strong id="headline">状態を確認中</strong><small id="summary">最新の情報を取得しています。</small></div></div>
-<div class="stats"><div class="stat"><span>総サービス数</span><b id="total">—</b></div><div class="stat"><span>稼働中</span><b id="online">—</b></div><div class="stat"><span>停止中</span><b id="offline">—</b></div><div class="stat"><span>要確認</span><b id="issues">—</b></div></div>
-<div id="stalePanel" class="stale-panel" role="status">ステータス情報の更新が遅れています。表示内容が最新ではない可能性があります。</div><div id="incidentPanel" class="incident-panel" aria-live="polite" hidden><b>現在確認されている障害・停止</b><div id="incidentList"></div></div><div id="maintenance" class="maintenance" role="status"><b>メンテナンス情報</b><span id="maintenanceText"></span></div><div class="legend" aria-label="ステータスの色の説明"><div class="legend-item"><i class="legend-dot" style="background:#218c67"></i>稼働中</div><div class="legend-item"><i class="legend-dot" style="background:#b9b4b5"></i>停止・不明</div><div class="legend-item"><i class="legend-dot" style="background:#d94e5c"></i>障害</div><div class="legend-item"><i class="legend-dot" style="background:#e1a83f"></i>デプロイ中</div><div class="legend-item"><i class="legend-dot" style="background:#648bd0"></i>スリープ</div></div><h2 data-i18n="projectsHeading">プロジェクト別ステータス</h2><p class="section-note" data-i18n="projectsNote">バーの長さは応答速度の目安です。稼働率は監視開始後の実測範囲とともに表示します。</p><div id="categoryFilters" class="category-filters"></div><div id="projects"></div><h2 data-i18n="uptimeKumaHeading">外部監視（Uptime Kuma）</h2><p class="section-note" data-i18n="uptimeKumaNote">Uptime Kumaで監視している公開サービスの状態です。</p><div id="uptimeKumaStatus"></div><h2 data-i18n="timelineHeading">障害タイムライン</h2><div id="timeline" class="timeline"></div><h2 data-i18n="botHeading">Discord Bot接続状況</h2><p class="section-note">Discord Gatewayへの接続をBot自身が定期報告しています。最終報告から3分以上経過すると古い情報として扱います。</p><div id="botHeartbeats"></div><h2 data-i18n="knowledgeHeading">知識データベース</h2><p class="section-note" data-i18n="knowledgeNote">MakumabotがPostgreSQLに保存している有効な情報件数です。期限切れの情報は含みません。</p><div id="knowledgeStats"></div><h2 data-i18n="enginesHeading">検索エンジン稼働状況</h2><p class="section-note" data-i18n="enginesNote">Makumabotの検索処理で観測されたエンジンの状態です。検索結果がないエンジンは正常・障害を判定せず、未確認として扱います。</p><div id="searchEngines"></div><div class="trust-panel"><b>このページの情報について</b><p>サービス状態はRailwayのデプロイ状態をもとに確認し、公開URLがあるサービスは応答速度も計測します。</p><p>監視は約60秒間隔です。短時間の障害や監視間隔内の変化は記録されない場合があります。</p><p>稼働率はこのページで監視を開始してからの記録に基づく参考値であり、将来の稼働を保証するものではありません。</p></div><div class="notice" id="notice" hidden></div>
-</section><footer>Makumabot Status · 自動更新：60秒ごと · Powered by Railway</footer>
-</main><script>
+<section class="hero"><div class="cube" aria-hidden="true"></div><div class="hero-in">
+<img class="logo" src="https://makumabot.up.railway.app/icons/mk.png?v=4" alt="Makumabot">
+<div><h1 data-ja="サービス稼働状況" data-en="Service Status">サービス稼働状況</h1>
+<p class="sub" data-ja="Makumabot と公開サービスの状態を、約60秒ごとに確認しています。障害が起きたときは、このページで状況と案内をお知らせします。" data-en="We check Makumabot and its public services about every 60 seconds. Incidents and guidance are posted here.">Makumabot と公開サービスの状態を、約60秒ごとに確認しています。障害が起きたときは、このページで状況と案内をお知らせします。</p></div>
+</div></section>
+
+<section class="overall" id="overall" aria-live="polite"><i class="pulse"></i>
+<div><strong id="headline">状態を確認中</strong><small id="summary">最新の情報を取得しています。</small><small id="updated"></small></div>
+<button class="refresh" id="refreshBtn" type="button" data-ja="今すぐ更新" data-en="Refresh now">今すぐ更新</button></section>
+
+<div class="stats">
+<div class="stat"><span data-ja="公開サービス" data-en="Public services">公開サービス</span><b id="stTotal">—</b></div>
+<div class="stat"><span data-ja="稼働中" data-en="Operational">稼働中</span><b id="stOnline">—</b></div>
+<div class="stat"><span data-ja="要確認" data-en="Needs attention">要確認</span><b id="stIssues">—</b></div>
+<div class="stat"><span data-ja="最終確認" data-en="Last checked">最終確認</span><b id="stChecked" style="font-size:16px">—</b></div>
+</div>
+
+<div id="incidentPanel" class="panel alert" hidden><b data-ja="現在確認されている問題" data-en="Current issues">現在確認されている問題</b><div id="incidentList"></div>
+<p data-ja="復旧まで少しお待ちください。急ぎの連絡は公式サポートサーバーで受け付けています。" data-en="Please wait for recovery. For urgent matters, contact us on the official support server.">復旧まで少しお待ちください。急ぎの連絡は公式サポートサーバーで受け付けています。</p></div>
+<div id="maintenance" class="panel" hidden><b data-ja="メンテナンス情報" data-en="Maintenance">メンテナンス情報</b><p id="maintenanceText"></p></div>
+
+<h2><img src="https://cdn.discordapp.com/emojis/1583854023205716218.png?size=64" alt=""><span data-ja="公開サービス" data-en="Public services">公開サービス</span></h2>
+<p class="note" data-ja="応答時間はこのページからの確認にかかった時間の目安です。短時間の変化は記録されない場合があります。" data-en="Response time is an approximate measurement from this page. Brief changes may not be recorded.">応答時間はこのページからの確認にかかった時間の目安です。短時間の変化は記録されない場合があります。</p>
+<div class="grid" id="services"><div class="empty">状態を取得しています…</div></div>
+
+<h2><img src="https://cdn.discordapp.com/emojis/1583854082345541863.png?size=64" alt=""><span data-ja="最近の状態変化" data-en="Recent changes">最近の状態変化</span></h2>
+<div class="timeline" id="timeline"><div class="empty">履歴を取得しています…</div></div>
+
+<div class="panel"><b data-ja="困ったときは" data-en="Need help?">困ったときは</b>
+<p data-ja="Botが反応しない、ダッシュボードに入れないなどの場合は、まずこのページの状態を確認してください。すべて稼働中なのに使えない場合は、公式サポートサーバーで教えてください。" data-en="If the bot does not respond or the dashboard will not load, check this page first. If everything looks operational, let us know on the support server.">Botが反応しない、ダッシュボードに入れないなどの場合は、まずこのページの状態を確認してください。すべて稼働中なのに使えない場合は、公式サポートサーバーで教えてください。</p>
+<div class="links">
+<a class="primary" href="https://discord.gg/B2vHwmTkAK" data-ja="公式サポートサーバー" data-en="Support server">公式サポートサーバー</a>
+<a href="https://makumabot.up.railway.app/" data-ja="公式サイト" data-en="Official site">公式サイト</a>
+<a href="https://makumabot.up.railway.app/links" data-ja="リンク一覧" data-en="All links">リンク一覧</a>
+<a href="https://makumabot.up.railway.app/developers" data-ja="ドキュメント" data-en="Docs">ドキュメント</a>
+</div></div>
+
+<footer><span>Makumabot Status · <span data-ja="自動更新：約60秒ごと" data-en="Auto-refresh: about every 60 seconds">自動更新：約60秒ごと</span> · © Makumabot</span>
+<span><a href="https://makumabot.up.railway.app/terms" data-ja="利用規約" data-en="Terms">利用規約</a> · <a href="https://makumabot.up.railway.app/privacy" data-ja="プライバシー" data-en="Privacy">プライバシー</a></span></footer>
+</main>
+<script>
 const $=id=>document.getElementById(id);
+let lang="ja";try{lang=localStorage.getItem("mk-lang")==="en"?"en":"ja";if(localStorage.getItem("mk-theme")==="light")document.body.classList.add("light")}catch(e){}
+const t=(ja,en)=>lang==="ja"?ja:en;
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
-function displayName(n){return ({"MAKUMAKUBOTmini":"Makumabot","MAKUMAKUBOT-status":"Makumabot Status","MAKUMAKUBOT Status":"Makumabot Status","マクマクボット":"Makumabot"})[n]||n}
-function statusClass(s){return s==="online"?"online":s==="error"?"error":s==="deploying"?"deploying":s==="sleeping"?"sleeping":""}
-let currentLang="ja";function t(ja,en){return currentLang==="ja"?ja:en}function catLabel(c){return ({Bot:"Bot",Database:t("データベース","Database"),Web:"Web",Other:t("その他","Other")})[c]||c}function statusLabel(s){return ({online:t("稼働中","Operational"),offline:t("停止中","Offline"),error:t("障害","Incident"),deploying:t("デプロイ中","Deploying"),sleeping:t("スリープ","Sleeping"),unknown:t("不明","Unknown")})[s]||t("不明","Unknown")}
-function categoryOf(name){const s=(name||"").toLowerCase();if(/bot|discord|worker/.test(s))return "Bot";if(/postgres|mysql|mariadb|redis|mongo|database|(^|[-_])db([_-]|$)/.test(s))return "Database";if(/web|api|front|back|site|status|http/.test(s))return "Web";return "Other"}
-let activeCategory="All";
-function render(data,events=[],uptime={},botStatus=[],engineStatus=[]){
- const all=data.projects.flatMap(p=>p.services),total=all.length,online=all.filter(s=>s.state==="online").length,errors=all.filter(s=>s.state==="error").length,deploying=all.filter(s=>s.state==="deploying").length,sleeping=all.filter(s=>s.state==="sleeping").length,offline=all.filter(s=>s.state==="offline").length,unknown=all.filter(s=>s.state==="unknown").length;
- $("total").textContent=total;$("online").textContent=online;$("offline").textContent=offline;$("issues").textContent=errors+unknown;
- const box=$("overall");box.className="overview"+(errors?" bad":deploying?" warn":"");
- $("headline").textContent=errors?t("一部サービスで障害を検知","An incident has been detected"):deploying?t("デプロイが進行中","Deployment in progress"):offline===total&&total?t("すべてのサービスが停止中","All services are offline"):offline?t("一部サービスが停止中","Some services are offline"):t("すべて正常に稼働中","All systems operational");
- $("summary").textContent=t("稼働中 ","Operational ")+online+" ／ "+t("停止中 ","Offline ")+offline+" ／ "+t("障害 ","Incidents ")+errors+" ／ "+t("デプロイ中 ","Deploying ")+deploying+(sleeping?" ／ "+t("スリープ ","Sleeping ")+sleeping:"")+(unknown?" ／ "+t("不明 ","Unknown ")+unknown:"");
- const updatedAt=new Date(data.updatedAt),ageSeconds=(Date.now()-updatedAt.getTime())/1000;$("updated").textContent=t("最終更新：","Last updated: ")+updatedAt.toLocaleString(currentLang==="ja"?"ja-JP":"en-US");$("stalePanel").className="stale-panel"+(ageSeconds>180?" show":"");
- const root=$("projects");root.replaceChildren();const byService={};for(const ev of events){(byService[ev.service_id]??=[]).push(ev)}
- renderTimeline(events);renderCategoryFilters(data);
- for(const p of data.projects){const visible=p.services.filter(s=>activeCategory==="All"||categoryOf(s.name)===activeCategory);if(!visible.length)continue;const card=el("section","project"),head=el("div","project-head"),title=el("h3","",displayName(p.name)),meta=el("div","project-meta"),count=el("div","count",t("全 ","Total ")+p.services.length+t(" サービス"," services")),active=el("div","project-status",t("稼働 ","Operational ")+p.services.filter(s=>s.state==="online").length);meta.append(count,active);head.append(title,meta);card.append(head);
- if(!p.services.length)card.append(el("div","empty","サービスは登録されていません。"));
- for(const s of visible){const row=el("div","service"),name=el("div","service-name",displayName(s.name)+" · "+categoryOf(s.name)),pill=el("span","pill "+statusClass(s.state),statusLabel(s.state)),track=el("div","service-track"),fill=el("div","service-fill "+(s.state==="deploying"?"deploying":""));const bars={online:"#218c67",sleeping:"#648bd0",deploying:"#e1a83f",error:"#d94e5c",offline:"#b9b4b5",unknown:"#b9b4b5"};const color=bars[s.state]||bars.unknown;fill.style.setProperty("--bar",color);track.append(fill);row.append(name,pill,track);const history=el("div","history"),historyTitle=el("div","history-title",t("稼働率・応答速度・最近の状態変化","Uptime, latency and recent changes"));history.append(historyTitle);const rates=uptime[s.id]||{};const fmt=k=>rates[k]&&rates[k].percent!==null?rates[k].percent+"% ("+t("計測 ","coverage ")+rates[k].coverage_hours+t("時間","h")+")":t("計測中","Collecting");history.append(el("div","uptime",t("稼働率","Uptime")+" 24h "+fmt("24h")+" ／ 7d "+fmt("7d")+" ／ 30d "+fmt("30d")));history.append(el("div","latency-label",s.response_ms==null?t("応答速度：計測不可","Response time: unavailable"):t("応答速度：","Response time: ")+s.response_ms+" ms"));track.dataset.latency=s.response_ms==null?"":s.response_ms+" ms";if(s.response_ms!=null){const score=Math.max(8,Math.min(100,100-s.response_ms/20));fill.style.width=score+"%";}else{fill.style.width="100%";}const logs=byService[s.id]||[];if(!logs.length)history.append(el("div","no-events",t("状態変化の記録はまだありません","No status changes recorded yet")));for(const ev of logs.slice(0,3)){const line=el("div","event"),when=el("time","",new Date(ev.created_at).toLocaleString(currentLang==="ja"?"ja-JP":"en-US")),what=el("b","",ev.message);line.append(when,what);history.append(line)}row.append(history);card.append(row)}root.append(card)}
- const engineRoot=$("searchEngines");engineRoot.replaceChildren();if(!engineStatus.length){engineRoot.append(el("div","empty",t("まだ検索エンジンの観測データがありません。Botで検索が実行されると表示されます。","No search-engine observations yet. Data appears after the bot performs a search.")))}for(const e of engineStatus){const card=el("div","engine-card"),head=el("div","engine-head"),name=el("span","",e.name),label=e.state==="online"?t("検索結果あり","Results received"):e.state==="error"?t("応答エラー","Error"):t("観測が古い","Stale observation"),pill=el("span","engine-state "+(e.state==="online"?"online":e.state==="error"?"error":""),label);head.append(name,pill);card.append(head);const seen=e.last_seen?new Date(e.last_seen).toLocaleString(currentLang==="ja"?"ja-JP":"en-US"):t("未確認","Unconfirmed");let details=t("最終観測：","Last observed: ")+seen+t(" ／ 成功観測 "," / Successful observations ")+e.success_count+t("回 ／ エラー "," / Errors ")+e.failure_count+t("回","");if(e.reason)details+=" · "+t("理由：","Reason: ")+e.reason;card.append(el("div","engine-meta",details));engineRoot.append(card)}
- const botRoot=$("botHeartbeats");botRoot.replaceChildren();for(const b of botStatus){const card=el("div","heartbeat-card"),head=el("div","heartbeat-head"),name=el("span","",b.name),labels={online:t("接続中","Connected"),disconnected:t("切断","Disconnected"),stale:t("報告が古い","Stale report"),unknown:t("未確認","Unconfirmed")},pill=el("span","heartbeat-state "+b.state,labels[b.state]||"未確認");head.append(name,pill);card.append(head);const seen=b.last_seen?new Date(b.last_seen).toLocaleString(currentLang==="ja"?"ja-JP":"en-US"):t("まだ報告がありません","No report received");const details=t("最終報告：","Last report: ")+seen+(b.latency_ms!=null?" ／ "+t("Gateway遅延","Gateway latency")+" "+b.latency_ms+" ms":"")+(b.guild_count!=null?" ／ "+t("参加サーバー","guilds")+" "+b.guild_count:"")+(b.version?" ／ "+t("バージョン","Version")+" "+b.version:"");card.append(el("div","heartbeat-meta",details));botRoot.append(card)}
- const incidents=all.filter(s=>s.state==="error"||s.state==="offline");const incidentPanel=$("incidentPanel"),incidentList=$("incidentList");incidentList.replaceChildren();incidentPanel.hidden=incidents.length===0;if(incidents.length){for(const s of incidents){const p=data.projects.find(x=>x.services.some(y=>y.id===s.id));const latest=(byService[s.id]||[])[0];const line=el("div","incident-item",(p?displayName(p.name)+" / ":"")+displayName(s.name)+"： "+statusLabel(s.state)+(latest?" · 検知 "+new Date(latest.created_at).toLocaleString("ja-JP"):""));incidentList.append(line)}}$("notice").hidden=!data.notice;$("notice").textContent=data.notice||"";const m=$("maintenance");m.className="maintenance"+(data.maintenance?.active?" show":"");$("maintenanceText").textContent=data.maintenance?.message||"";
+const EMOJI=id=>`https://cdn.discordapp.com/emojis/${id}.png?size=64`;
+const ICONS={bot:EMOJI("1583853915714224250"),site:EMOJI("1583853951827189920"),invite:EMOJI("1583916856593612990"),dashboard:EMOJI("1583854023205716218"),docs:EMOJI("1583854082345541863"),api:EMOJI("1583854362478780506")};
+const DESC={
+ bot:["Discord Bot 本体の接続状況です。","Discord bot connectivity."],
+ site:["公式サイトとリンク一覧です。","Official website and link list."],
+ invite:["Botの招待ページとプレビューです。","Bot invite page and preview."],
+ dashboard:["サーバー設定用のWebダッシュボードです。","Web dashboard for server settings."],
+ docs:["技術提供ドキュメントとサンプル集です。","Developer docs and examples."],
+ "api-docs":["APIキー発行とAPIドキュメントです。","API key issuing and API docs."],
+ api:["検索・荒らし判定などの技術提供APIです。","Search, raid-check and other public APIs."],
+ mcp:["外部AIから使えるMakumabot MCPです。","Makumabot MCP for external AI clients."],
+ board:["マクマ掲示板です。","Makuma board."],
+ status:["このステータスページ自体です。","This status page itself."]};
+function stateLabel(s){return{online:t("稼働中","Operational"),error:t("障害","Incident"),checking:t("確認中","Checking"),unknown:t("確認中","Checking"),offline:t("停止中","Offline"),deploying:t("更新中","Updating"),sleeping:t("スリープ","Sleeping"),stale:t("確認中","Checking"),disconnected:t("切断","Disconnected")}[s]||t("確認中","Checking")}
+function stateClass(s){return s==="online"?"online":(s==="error"||s==="offline"||s==="disconnected")?"error":"checking"}
+let lastData=null;
+function render(services,checkedAt){
+ const total=services.length,online=services.filter(s=>s.state==="online").length,issues=services.filter(s=>["error","offline","disconnected"].includes(s.state));
+ $("stTotal").textContent=total;$("stOnline").textContent=online;$("stIssues").textContent=issues.length;
+ const when=checkedAt?new Date(checkedAt):new Date();
+ $("stChecked").textContent=when.toLocaleTimeString(lang==="ja"?"ja-JP":"en-US",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+ $("updated").textContent=t("最終確認：","Last checked: ")+when.toLocaleString(lang==="ja"?"ja-JP":"en-US");
+ const box=$("overall");box.className="overall "+(issues.length?"bad":online===total?"ok":"");
+ $("headline").textContent=issues.length?t("一部サービスで問題を検知しています","Some services have issues"):online===total?t("すべて正常に稼働中","All systems operational"):t("状態を確認中","Checking status");
+ $("summary").textContent=t(`稼働中 ${online} ／ 全 ${total} サービス`,`${online} of ${total} services operational`);
+ const panel=$("incidentPanel");panel.hidden=!issues.length;
+ const list=$("incidentList");list.replaceChildren();
+ for(const s of issues)list.append(el("p","",`${lang==="ja"?s.name:(s.name_en||s.name)}：${stateLabel(s.state)}`));
+ const root=$("services");root.replaceChildren();
+ services.forEach((s,i)=>{
+  const card=el("article","svc");card.style.animationDelay=(i*0.04)+"s";
+  const head=el("div","svc-head"),img=el("img");img.src=ICONS[s.icon]||ICONS.site;img.alt="";img.loading="lazy";
+  head.append(img,el("h3","",lang==="ja"?s.name:(s.name_en||s.name)),el("span","pill "+stateClass(s.state),stateLabel(s.state)));
+  const desc=DESC[s.id]||["",""];
+  const bar=el("div","bar"),fill=el("i",s.state!=="online"?"down":(s.response_ms>1200?"slow":""));
+  fill.style.width=s.response_ms==null?"100%":Math.max(10,Math.min(100,100-s.response_ms/25))+"%";bar.append(fill);
+  const meta=el("div","svc-meta");
+  meta.append(el("span","",s.response_ms==null?t("応答時間：計測不可","Response: unavailable"):t("応答時間：約","Response: ~")+s.response_ms+" ms"));
+  if(s.detail)meta.append(el("span","",s.detail));
+  card.append(head,el("p","",lang==="ja"?desc[0]:desc[1]),bar,meta);
+  if(s.url){const a=el("a","open",t("開く →","Open →"));a.href=s.url;card.append(a)}
+  root.append(card);
+ });
 }
-async function refresh(){try{const [r,er,ur,br,sr,kr,kur]=await Promise.all([fetch("/api/status",{cache:"no-store"}),fetch("/api/events",{cache:"no-store"}),fetch("/api/uptime",{cache:"no-store"}),fetch("/api/bot-status",{cache:"no-store"}),fetch("/api/searxng-status",{cache:"no-store"}),fetch("/api/knowledge-stats",{cache:"no-store"}),fetch("/api/uptime-kuma",{cache:"no-store"})]);const data=await r.json(),eventData=await er.json(),ud=await ur.json(),bd=await br.json(),sd=await sr.json(),kd=await kr.json(),kud=await kur.json();if(!r.ok)throw new Error(data.error||"status unavailable");window.__events=eventData.events||[];window.__uptime=ud.uptime||{};window.__bots=bd.bots||[];window.__engines=sd.engines||[];render(data,window.__events,window.__uptime,window.__bots,window.__engines);renderKnowledge(kd);renderUptimeKuma(kud)}catch(e){$("headline").textContent="状態を取得できません";$("summary").textContent="しばらくしてから再読み込みしてください。";$("updated").textContent="更新に失敗"}}
-function renderCategoryFilters(data){const root=$("categoryFilters");root.replaceChildren();for(const c of ["All","Bot","Web","Database","Other"]){const b=el("button","category-filter"+(activeCategory===c?" active":""),c==="All"?t("すべて","All"):catLabel(c));b.type="button";b.onclick=()=>{activeCategory=c;render(data,window.__events||[],window.__uptime||{},window.__bots||[],window.__engines||[])};root.append(b)}}
-function renderKnowledge(data){const root=$("knowledgeStats");root.replaceChildren();if(!data||data.state!=="online"){root.append(el("div","empty",t("知識データを取得できません。Botからの報告を待っています。","Knowledge statistics are unavailable. Waiting for the bot report.")));return}const summary=el("div","stats");summary.style.marginBottom="10px";const total=el("div","stat");total.append(el("span","",t("有効な知識件数","Active knowledge items")),el("b","",Number(data.total||0).toLocaleString()));const latest=el("div","stat");latest.append(el("span","",t("最終収集日時","Latest collection")),el("b","",data.latest_collected_at?new Date(data.latest_collected_at).toLocaleDateString(currentLang==="ja"?"ja-JP":"en-US"):"—"));summary.append(total,latest);root.append(summary);const labels={breaking:t("速報","Breaking"),news:t("ニュース","News"),technology:t("テクノロジー","Technology"),games:t("ゲーム","Games"),oss:t("オープンソース","Open source"),science:t("科学","Science"),general:t("一般","General"),service_status:t("サービス状況","Service status"),search:t("検索履歴","Search history")};for(const item of data.categories||[]){const card=el("div","engine-card"),head=el("div","engine-head");head.append(el("span","",labels[item.category]||item.category),el("span","count",Number(item.count||0).toLocaleString()+t(" 件"," items")));card.append(head);root.append(card)}const seen=data.last_seen?new Date(data.last_seen).toLocaleString(currentLang==="ja"?"ja-JP":"en-US"):"—";root.append(el("div","engine-meta",t("Bot最終報告：","Last bot report: ")+seen))}
-function renderUptimeKuma(data){const root=$("uptimeKumaStatus");root.replaceChildren();if(!data||!data.configured){root.append(el("div","empty",t("Uptime Kumaの接続設定がありません。","Uptime Kuma is not configured.")));return}if(!data.available){const card=el("div","engine-card");card.append(el("div","engine-head","Uptime Kuma"),el("div","engine-meta",t("公開ステータスページの作成・公開を待っています。","Waiting for the public status page to be created and published.")));if(data.dashboard_url){const link=el("a","engine-meta",t("Uptime Kumaを開く","Open Uptime Kuma"));link.href=data.dashboard_url;link.target="_blank";link.rel="noopener noreferrer";card.append(link)}root.append(card);return}const top=el("div","engine-card"),state=data.overall==="online"?t("すべて正常","All operational"):data.overall==="error"?t("障害を検知","Incident detected"):t("状態を確認中","Checking");top.append(el("div","engine-head",data.title||"Uptime Kuma"),el("div","engine-meta",state));if(data.status_page_url){const link=el("a","engine-meta",t("Uptime Kumaの詳細ステータスページ","Open detailed Uptime Kuma status page"));link.href=data.status_page_url;link.target="_blank";link.rel="noopener noreferrer";top.append(link)}root.append(top);for(const group of data.groups||[]){const card=el("div","engine-card");card.append(el("div","engine-head",group.name||t("サービス","Services")));for(const monitor of group.monitors||[]){const row=el("div","engine-meta"),label=monitor.state==="online"?t("稼働中","Operational"):monitor.state==="error"?t("障害","Down"):monitor.state==="maintenance"?t("メンテナンス","Maintenance"):monitor.state==="pending"?t("確認中","Pending"):t("不明","Unknown");const details=[monitor.name,label];if(monitor.response_ms!==null&&monitor.response_ms!==undefined)details.push(monitor.response_ms+" ms");if(monitor.uptime_24h!==null&&monitor.uptime_24h!==undefined)details.push(t("24時間稼働率 ","24h uptime ")+monitor.uptime_24h+"%");row.textContent=details.join(" · ");card.append(row)}root.append(card)}}
-function renderTimeline(events){const root=$("timeline");root.replaceChildren();if(!events.length){root.append(el("div","empty",t("障害・復旧の履歴はまだありません","No incident or recovery history yet")));return}for(const ev of events.slice(0,60)){const failure=["offline","error"].includes(ev.new_state),recovery=ev.new_state==="online"&&["offline","error","unknown"].includes(ev.previous_state);const item=el("div","timeline-item"+(failure?" failure":recovery?" recovery":"")),when=el("time","timeline-time",new Date(ev.created_at).toLocaleString(currentLang==="ja"?"ja-JP":"en-US")),dot=el("i","timeline-dot"),body=el("div","timeline-message"),title=el("b","",displayName(ev.project_name||"")+" / "+displayName(ev.service_name||"")),msg=el("small","",ev.message);body.append(title,msg);item.append(when,dot,body);root.append(item)}}
-$("themeToggle").onclick=()=>{document.body.classList.toggle("light");try{localStorage.setItem("mk-theme",document.body.classList.contains("light")?"light":"dark")}catch(e){}$("themeToggle").textContent=document.body.classList.contains("light")?t("ダークモード","Dark mode"):t("ライトモード","Light mode")};
-$("langToggle").onclick=()=>{currentLang=currentLang==="ja"?"en":"ja";document.documentElement.lang=currentLang;try{localStorage.setItem("mk-lang",currentLang)}catch(e){}applyStaticLanguage();$("themeToggle").textContent=document.body.classList.contains("light")?t("ダークモード","Dark mode"):t("ライトモード","Light mode");$("langToggle").textContent=currentLang==="ja"?"EN":"日本語";refresh()};
-function applyStaticLanguage(){const en=currentLang==="en";document.querySelector("h1").textContent=t("サービス稼働状況","Service Status");$("stalePanel").textContent=t("ステータス情報の更新が遅れています。表示内容が最新ではない可能性があります。","Status updates are delayed. The displayed information may not be current.");$("incidentPanel").querySelector("b").textContent=t("現在確認されている障害・停止","Current incidents and outages");$("maintenance").querySelector("b").textContent=t("メンテナンス情報","Maintenance");$("headline").textContent=t("状態を確認中","Checking status");$("summary").textContent=t("最新の情報を取得しています。","Retrieving the latest information.");const map={projectsHeading:["プロジェクト別ステータス","Project Status"],projectsNote:["バーの長さは応答速度の目安です。稼働率は監視開始後の実測範囲とともに表示します。","Bar length indicates response latency. Uptime includes recorded coverage."],timelineHeading:["障害タイムライン","Incident Timeline"],uptimeKumaHeading:["外部監視（Uptime Kuma）","External Monitoring (Uptime Kuma)"],uptimeKumaNote:["Uptime Kumaで監視している公開サービスの状態です。","Status of services monitored by Uptime Kuma."],enginesHeading:["検索エンジン稼働状況","Search Engine Status"],enginesNote:["Makumabotの検索処理で観測されたエンジンの状態です。検索結果がないエンジンは正常・障害を判定せず、未確認として扱います。","Observed engine states from Makumabot searches. Engines without results are not classified as healthy or failed."],botHeading:["Discord Bot接続状況","Discord Bot Connectivity"],knowledgeHeading:["知識データベース","Knowledge Database"],knowledgeNote:["MakumabotがPostgreSQLに保存している有効な情報件数です。期限切れの情報は含みません。","Active records stored by Makumabot in PostgreSQL. Expired records are excluded."],botNote:["Discord Gatewayへの接続をBot自身が定期報告しています。最終報告から3分以上経過すると古い情報として扱います。","Bots report their Discord Gateway connection periodically. Reports older than 3 minutes are stale."],footer:["自動更新：60秒ごと · Powered by Railway","Auto-refresh: every 60 seconds · Powered by Railway"]};document.querySelectorAll("[data-i18n]").forEach(n=>{const v=map[n.dataset.i18n];if(v)n.textContent=v[en?1:0]});const labels=en?["Total services","Operational","Offline","Needs attention"]:["総サービス数","稼働中","停止中","要確認"];document.querySelectorAll(".stats .stat span").forEach((n,i)=>n.textContent=labels[i]);const trust=document.querySelector(".trust-panel");if(trust){const v=en?["About this status page","Service state is based on Railway deployment status. Public URLs are also checked for response latency.","Monitoring runs about every 60 seconds. Brief incidents or changes between checks may not be recorded.","Uptime is based only on data collected since monitoring began; it does not guarantee future availability."]:["このページの情報について","サービス状態はRailwayのデプロイ状態をもとに確認し、公開URLがあるサービスは応答速度も計測します。","監視は約60秒間隔です。短時間の障害や監視間隔内の変化は記録されない場合があります。","稼働率はこのページで監視を開始してからの記録に基づく参考値であり、将来の稼働を保証するものではありません。"];trust.querySelector("b").textContent=v[0];trust.querySelectorAll("p").forEach((p,i)=>p.textContent=v[i+1])}const legend=document.querySelectorAll(".legend-item");const ll=en?["Operational","Offline / Unknown","Incident","Deploying","Sleeping"]:["稼働中","停止・不明","障害","デプロイ中","スリープ"];legend.forEach((n,i)=>{const dot=n.querySelector("i");n.textContent=ll[i];if(dot)n.prepend(dot)})}
-try{if(localStorage.getItem("mk-theme")==="light")document.body.classList.add("light");if(localStorage.getItem("mk-lang")==="en")currentLang="en"}catch(e){}applyStaticLanguage();$("themeToggle").textContent=document.body.classList.contains("light")?t("ダークモード","Dark mode"):t("ライトモード","Light mode");$("langToggle").textContent=currentLang==="ja"?"EN":"日本語";
-refresh();setInterval(refresh,60000);
-</script></body></html>"""
+const PUBLIC_NAMES={"MAKUMAKUBOTmini":"Makumabot","makuma-board":t("マクマ掲示板","Makuma board"),"MAKUMAKUBOT-status":"Makumabot Status","makumabot-redirect":t("旧URL転送","Legacy URL redirect")};
+function renderTimeline(events){
+ const root=$("timeline");root.replaceChildren();
+ const rows=(events||[]).filter(e=>PUBLIC_NAMES[e.service_name]).slice(0,20);
+ if(!rows.length){root.append(el("div","empty",t("最近の状態変化は記録されていません。","No recent status changes recorded.")));return}
+ for(const ev of rows){
+  const failure=["offline","error"].includes(ev.new_state),recovery=ev.new_state==="online";
+  const item=el("div","tl"+(failure?" failure":recovery?" recovery":""));
+  const body=el("div");body.append(el("b","",PUBLIC_NAMES[ev.service_name]),el("small","",recovery?t("稼働を再開しました","Recovered"):failure?t("停止または障害を検知しました","Outage or incident detected"):t("状態が変わりました","Status changed")));
+  item.append(el("time","",new Date(ev.created_at).toLocaleString(lang==="ja"?"ja-JP":"en-US")),el("i"),body);root.append(item);
+ }
+}
+async function refresh(){
+ try{
+  const [pr,br,er]=await Promise.all([fetch("/api/public-status",{cache:"no-store"}),fetch("/api/bot-status",{cache:"no-store"}),fetch("/api/events",{cache:"no-store"})]);
+  const pub=await pr.json(),bots=await br.json(),ev=await er.json();
+  if(!pr.ok)throw new Error("unavailable");
+  const bot=(bots.bots||[]).find(b=>b.id==="makumakubotmini")||{};
+  const botSvc={id:"bot",icon:"bot",name:"Makumabot Bot",name_en:"Makumabot Bot",url:"https://makumabot.up.railway.app/invite",
+   state:bot.state==="online"?"online":bot.state==="disconnected"?"disconnected":"checking",
+   response_ms:bot.latency_ms??null,
+   detail:bot.last_seen?t("最終報告：","Last report: ")+new Date(bot.last_seen).toLocaleTimeString(lang==="ja"?"ja-JP":"en-US"):""};
+  lastData={services:[botSvc,...(pub.services||[])],checkedAt:pub.checked_at,events:ev.events||[],maintenance:pub.maintenance};
+  render(lastData.services,lastData.checkedAt);renderTimeline(lastData.events);
+  const m=$("maintenance");m.hidden=!pub.maintenance?.active;$("maintenanceText").textContent=pub.maintenance?.message||"";
+ }catch(e){
+  $("headline").textContent=t("状態を取得できません","Status unavailable");
+  $("summary").textContent=t("少し待ってから再読み込みしてください。","Please wait a moment and reload.");
+ }
+}
+function applyLang(){
+ document.documentElement.lang=lang;
+ document.querySelectorAll("[data-ja]").forEach(n=>n.textContent=lang==="ja"?n.dataset.ja:n.dataset.en);
+ $("langToggle").textContent=lang==="ja"?"EN":"日本語";
+ $("themeToggle").textContent=document.body.classList.contains("light")?t("ダーク","Dark"):t("ライト","Light");
+ if(lastData){render(lastData.services,lastData.checkedAt);renderTimeline(lastData.events)}
+}
+$("themeToggle").onclick=()=>{document.body.classList.toggle("light");try{localStorage.setItem("mk-theme",document.body.classList.contains("light")?"light":"dark")}catch(e){}applyLang()};
+$("langToggle").onclick=()=>{lang=lang==="ja"?"en":"ja";try{localStorage.setItem("mk-lang",lang)}catch(e){}applyLang()};
+$("refreshBtn").onclick=refresh;
+applyLang();refresh();setInterval(refresh,60000);
+</script></body></html>
+"""
 
 async def gql(client: httpx.AsyncClient, query: str, variables: dict | None = None):
     response = await client.post(
@@ -270,6 +355,64 @@ async def fetch_status():
 @app.get("/", response_class=HTMLResponse)
 async def home():
     return HTMLResponse(PAGE)
+
+PUBLIC_SERVICES = [
+    {"id": "site", "icon": "site", "name": "公式サイト", "name_en": "Official site",
+     "url": "https://makumabot.up.railway.app/", "probe": "https://makumabot.up.railway.app/"},
+    {"id": "invite", "icon": "invite", "name": "招待ページ", "name_en": "Invite page",
+     "url": "https://makumabot.up.railway.app/invite", "probe": "https://makumabot.up.railway.app/invite"},
+    {"id": "dashboard", "icon": "dashboard", "name": "ダッシュボード", "name_en": "Dashboard",
+     "url": "https://makumabot.up.railway.app/dashboard", "probe": "https://makumabot.up.railway.app/dashboard"},
+    {"id": "docs", "icon": "docs", "name": "技術提供ドキュメント", "name_en": "Developer docs",
+     "url": "https://makumabot.up.railway.app/developers", "probe": "https://makumabot.up.railway.app/developers"},
+    {"id": "api-docs", "icon": "docs", "name": "APIドキュメント", "name_en": "API docs",
+     "url": "https://makumabot.up.railway.app/api-docs", "probe": "https://makumabot.up.railway.app/api-docs"},
+    {"id": "api", "icon": "api", "name": "技術提供API", "name_en": "Public APIs",
+     "url": "https://makumabot.up.railway.app/developers", "probe": "https://makumabot.up.railway.app/api/search/tool-definition"},
+    {"id": "mcp", "icon": "mcp", "name": "Makumabot MCP", "name_en": "Makumabot MCP",
+     "url": "https://makumabot.up.railway.app/developers/mcp", "probe": "https://makumabot.up.railway.app/mcp"},
+    {"id": "board", "icon": "site", "name": "マクマ掲示板", "name_en": "Makuma board",
+     "url": "https://makumabot-board.up.railway.app/", "probe": "https://makumabot-board.up.railway.app/"},
+    {"id": "status", "icon": "dashboard", "name": "ステータスページ", "name_en": "Status page",
+     "url": "https://makumabot-status.up.railway.app/", "probe": "https://makumabot-status.up.railway.app/healthz"},
+]
+_public_cache = {"at": 0.0, "data": None}
+_public_lock = asyncio.Lock()
+
+async def _probe_public(client, service):
+    started = time.perf_counter()
+    base = {k: service[k] for k in ("id", "icon", "name", "name_en", "url")}
+    try:
+        response = await client.get(service["probe"], timeout=6.0, follow_redirects=True)
+        latency = round((time.perf_counter() - started) * 1000)
+        # 4xx は入口が応答している状態として扱う（MCPの405、認証必須の401など）。
+        state = "online" if response.status_code < 500 else "error"
+        return {**base, "state": state, "response_ms": latency}
+    except Exception:
+        return {**base, "state": "error", "response_ms": None}
+
+@app.get("/api/public-status")
+async def public_status():
+    now = time.monotonic()
+    if _public_cache["data"] is not None and now - _public_cache["at"] < 45:
+        return JSONResponse(_public_cache["data"])
+    async with _public_lock:
+        now = time.monotonic()
+        if _public_cache["data"] is not None and now - _public_cache["at"] < 45:
+            return JSONResponse(_public_cache["data"])
+        try:
+            client = httpx.AsyncClient(headers={"User-Agent": "MakumabotStatus/1.0"})
+        except Exception:
+            client = httpx.AsyncClient(headers={"User-Agent": "MakumabotStatus/1.0"}, trust_env=False)
+        async with client:
+            services = await asyncio.gather(*(_probe_public(client, s) for s in PUBLIC_SERVICES))
+        result = {
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "services": list(services),
+            "maintenance": maintenance_info(),
+        }
+        _public_cache.update(at=time.monotonic(), data=result)
+        return JSONResponse(result)
 
 @app.get("/api/status")
 async def status():
