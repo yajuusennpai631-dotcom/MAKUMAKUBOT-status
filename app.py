@@ -243,7 +243,7 @@ $("langToggle").onclick=()=>{lang=lang==="ja"?"en":"ja";try{localStorage.setItem
 $("refreshBtn").onclick=refresh;
 applyLang();refresh();setInterval(refresh,60000);
 </script></body></html>
-"""
+""".replace("__SUPPORT_INVITE_URL__", SUPPORT_INVITE_URL)
 
 async def gql(client: httpx.AsyncClient, query: str, variables: dict | None = None):
     response = await client.post(
