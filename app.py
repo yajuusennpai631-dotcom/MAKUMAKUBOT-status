@@ -91,6 +91,13 @@ body.light{color-scheme:light;--bg:#fff8f5;--card:#fff;--card2:#fff1ec;--ink:#24
 body.light header.top{background:rgba(255,248,245,.85)}body.light .bar{background:#f3e2dd}body.light .pill{background:#f6ece8}body.light .pill.online{color:#0f7a52}
 @media(max-width:640px){main{padding:0 13px 44px}.top-in{padding:9px 13px}nav{order:3;width:100%;margin-left:0;overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px}nav a{white-space:nowrap}.hero{padding:24px 19px;border-radius:26px}.hero img.logo{width:70px;height:70px}.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.overall{flex-wrap:wrap}.refresh{margin-left:0}.tl{grid-template-columns:10px minmax(0,1fr)}.tl time{grid-column:2}.tl i{grid-row:1/3}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Calm surface: keep layout and identity, reduce gloss and glow. */
+*{box-shadow:none!important}
+body::before{opacity:.15!important}
+header{backdrop-filter:blur(6px)!important}
+a:hover,button:hover{transform:none!important}
+@media(max-width:760px){body::before{opacity:.1!important}header{backdrop-filter:blur(4px)!important}}
 </style></head><body>
 <header class="top"><div class="top-in">
 <a class="brand" href="https://makumabot.up.railway.app/"><img src="https://makumabot.up.railway.app/icons/mk.png?v=4" alt=""><span>Makumabot<small>STATUS</small></span></a>
