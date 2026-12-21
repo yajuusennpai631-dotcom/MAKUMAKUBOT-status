@@ -31,6 +31,8 @@ HEARTBEAT_TIMEOUT_SECONDS = 180
 SEARXNG_ENGINE_STATUS = {}
 UPTIME_KUMA_URL = os.getenv("UPTIME_KUMA_URL", "").rstrip("/")
 UPTIME_KUMA_STATUS_SLUG = os.getenv("UPTIME_KUMA_STATUS_SLUG", "makumaku").strip()
+# サポート招待の中央定義（本体 brand.SUPPORT_INVITE_URL と同じ値にそろえる）
+SUPPORT_INVITE_URL = "https://discord.gg/B2vHwmTkAK"
 
 app = FastAPI(title="Makumabot Status")
 _cache = {"at": 0.0, "data": None}
@@ -105,7 +107,7 @@ a:hover,button:hover{transform:none!important}
 <a href="https://makumabot.up.railway.app/" data-ja="公式サイト" data-en="Official site">公式サイト</a>
 <a href="https://makumabot.up.railway.app/links" data-ja="リンク一覧" data-en="Links">リンク一覧</a>
 <a href="https://makumabot.up.railway.app/developers" data-ja="ドキュメント" data-en="Docs">ドキュメント</a>
-<a href="https://discord.gg/B2vHwmTkAK" data-ja="サポート" data-en="Support">サポート</a>
+<a href="__SUPPORT_INVITE_URL__" data-ja="サポート" data-en="Support">サポート</a>
 </nav>
 <div class="controls"><button id="themeToggle" type="button">ライト</button><button id="langToggle" type="button">EN</button></div>
 </div></header>
@@ -141,7 +143,7 @@ a:hover,button:hover{transform:none!important}
 <div class="panel"><b data-ja="困ったときは" data-en="Need help?">困ったときは</b>
 <p data-ja="Botが反応しない、ダッシュボードに入れないなどの場合は、まずこのページの状態を確認してください。すべて稼働中なのに使えない場合は、公式サポートサーバーで教えてください。" data-en="If the bot does not respond or the dashboard will not load, check this page first. If everything looks operational, let us know on the support server.">Botが反応しない、ダッシュボードに入れないなどの場合は、まずこのページの状態を確認してください。すべて稼働中なのに使えない場合は、公式サポートサーバーで教えてください。</p>
 <div class="links">
-<a class="primary" href="https://discord.gg/B2vHwmTkAK" data-ja="公式サポートサーバー" data-en="Support server">公式サポートサーバー</a>
+<a class="primary" href="__SUPPORT_INVITE_URL__" data-ja="公式サポートサーバー" data-en="Support server">公式サポートサーバー</a>
 <a href="https://makumabot.up.railway.app/" data-ja="公式サイト" data-en="Official site">公式サイト</a>
 <a href="https://makumabot.up.railway.app/links" data-ja="リンク一覧" data-en="All links">リンク一覧</a>
 <a href="https://makumabot.up.railway.app/developers" data-ja="ドキュメント" data-en="Docs">ドキュメント</a>
