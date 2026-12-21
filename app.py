@@ -131,11 +131,11 @@ a:hover,button:hover{transform:none!important}
 <p data-ja="復旧まで少しお待ちください。急ぎの連絡は公式サポートサーバーで受け付けています。" data-en="Please wait for recovery. For urgent matters, contact us on the official support server.">復旧まで少しお待ちください。急ぎの連絡は公式サポートサーバーで受け付けています。</p></div>
 <div id="maintenance" class="panel" hidden><b data-ja="メンテナンス情報" data-en="Maintenance">メンテナンス情報</b><p id="maintenanceText"></p></div>
 
-<h2><img src="https://cdn.discordapp.com/emojis/1583854023205716218.png?size=64" alt=""><span data-ja="公開サービス" data-en="Public services">公開サービス</span></h2>
+<h2><img src="https://cdn.discordapp.com/emojis/1584375838693130240.png?size=64" alt=""><span data-ja="公開サービス" data-en="Public services">公開サービス</span></h2>
 <p class="note" data-ja="応答時間はこのページからの確認にかかった時間の目安です。短時間の変化は記録されない場合があります。" data-en="Response time is an approximate measurement from this page. Brief changes may not be recorded.">応答時間はこのページからの確認にかかった時間の目安です。短時間の変化は記録されない場合があります。</p>
 <div class="grid" id="services"><div class="empty">状態を取得しています…</div></div>
 
-<h2><img src="https://cdn.discordapp.com/emojis/1583854082345541863.png?size=64" alt=""><span data-ja="最近の状態変化" data-en="Recent changes">最近の状態変化</span></h2>
+<h2><img src="https://cdn.discordapp.com/emojis/1584163614892228718.png?size=64" alt=""><span data-ja="最近の状態変化" data-en="Recent changes">最近の状態変化</span></h2>
 <div class="timeline" id="timeline"><div class="empty">履歴を取得しています…</div></div>
 
 <div class="panel"><b data-ja="困ったときは" data-en="Need help?">困ったときは</b>
@@ -156,7 +156,7 @@ let lang="ja";try{lang=localStorage.getItem("mk-lang")==="en"?"en":"ja";if(local
 const t=(ja,en)=>lang==="ja"?ja:en;
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 const EMOJI=id=>`https://cdn.discordapp.com/emojis/${id}.png?size=64`;
-const ICONS={bot:EMOJI("1583853915714224250"),site:EMOJI("1583853951827189920"),invite:EMOJI("1583916856593612990"),dashboard:EMOJI("1583854023205716218"),docs:EMOJI("1583854082345541863"),api:EMOJI("1583854362478780506")};
+const ICONS={bot:EMOJI("1584165368983855114"),site:EMOJI("1584165327527477369"),invite:EMOJI("1584375841066848408"),dashboard:EMOJI("1584375838693130240"),docs:EMOJI("1584163614892228718"),api:EMOJI("1583854362478780506")};
 const DESC={
  bot:["Discord Bot 本体の接続状況です。","Discord bot connectivity."],
  site:["公式サイトとリンク一覧です。","Official website and link list."],
