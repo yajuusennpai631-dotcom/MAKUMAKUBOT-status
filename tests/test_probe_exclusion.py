@@ -1,0 +1,165 @@
+import asyncio
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import app
+
+
+class FakeResponse:
+    status_code = 200
+
+
+class FakeClient:
+    """Records probe GETs instead of touching the network."""
+
+    probed = []
+    is_closed = False
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def get(self, url, **kwargs):
+        FakeClient.probed.append(url)
+        return FakeResponse()
+
+
+SERVICES = [
+    ("1", "searxng", "searxng.example"),
+    ("2", "makumabot-redirect", "redirect.example"),
+    ("3", "Makumabot", "bot.example"),
+]
+
+
+def fake_gql_factory():
+    async def fake_gql(client, query, variables=None):
+        variables = variables or {}
+        if "workspaceId" in variables:
+            return {
+                "projects": {
+                    "edges": [
+                        {
+                            "node": {
+                                "id": "p1",
+                                "name": "proj",
+                                "services": {
+                                    "edges": [
+                                        {"node": {"id": sid, "name": name}}
+                                        for sid, name, _ in SERVICES
+                                    ]
+                                },
+                                "environments": {
+                                    "edges": [{"node": {"id": "e1", "name": "production"}}]
+                                },
+                            }
+                        }
+                    ]
+                }
+            }
+        domain = next(d for sid, _, d in SERVICES if sid == variables["serviceId"])
+        return {
+            "serviceInstance": {
+                "serviceName": "x",
+                "latestDeployment": {"status": "SUCCESS", "createdAt": "2026-01-01T00:00:00Z"},
+                "domains": {
+                    "serviceDomains": [{"domain": domain}],
+                    "customDomains": [],
+                },
+            }
+        }
+
+    return fake_gql
+
+
+def test_sleepable_services_are_not_probed(monkeypatch):
+    FakeClient.probed = []
+    monkeypatch.setattr(app, "TOKEN", "test-token")
+    monkeypatch.setattr(app, "gql", fake_gql_factory())
+    monkeypatch.setattr(app.httpx, "AsyncClient", FakeClient)
+    if hasattr(app, "_http_client"):
+        monkeypatch.setattr(app, "_http_client", None)
+
+    result = asyncio.run(app.fetch_status())
+
+    services = {s["name"]: s for s in result["projects"][0]["services"]}
+    # Serverless対象はプローブせず、デプロイ状態(SUCCESS→online)で表示する
+    assert FakeClient.probed == ["https://bot.example"]
+    assert services["searxng"]["state"] == "online"
+    assert services["searxng"]["response_ms"] is None
+    assert services["makumabot-redirect"]["state"] == "online"
+    assert services["makumabot-redirect"]["response_ms"] is None
+    # 通常サービスは従来どおりレイテンシ計測する
+    assert services["Makumabot"]["state"] == "online"
+    assert services["Makumabot"]["response_ms"] is not None
+
+
+class FakeConn:
+    def __init__(self, state="sleeping"):
+        self.state = state
+        self.executed = []
+
+    async def fetchrow(self, query, *args):
+        if "service_states" in query:
+            return {"state": self.state}
+        return None
+
+    async def execute(self, query, *args):
+        self.executed.append(query)
+        return "DELETE 3" if query.startswith("DELETE") else "INSERT 0 1"
+
+
+class FakePool:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def acquire(self):
+        conn = self.conn
+
+        class Ctx:
+            async def __aenter__(self):
+                return conn
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return Ctx()
+
+
+def _data(state="online"):
+    return {"projects": [{"name": "p", "services": [
+        {"id": "1", "name": "searxng", "state": state, "response_ms": None}]}]}
+
+
+def test_sample_thinning_and_no_wake_notice(monkeypatch):
+    conn = FakeConn(state="sleeping")
+    notices = []
+
+    async def fake_notice(*args):
+        notices.append(args)
+
+    monkeypatch.setattr(app, "_db_pool", FakePool(conn))
+    monkeypatch.setattr(app, "send_discord_notice", fake_notice)
+
+    asyncio.run(app.persist_events(_data(), record_sample=False))
+    assert not any("service_samples" in q for q in conn.executed)
+    assert notices == []  # sleeping→online（起床）では通知しない
+
+    conn2 = FakeConn(state="error")
+    monkeypatch.setattr(app, "_db_pool", FakePool(conn2))
+    asyncio.run(app.persist_events(_data(), record_sample=True))
+    assert any("INSERT INTO service_samples" in q for q in conn2.executed)
+    assert len(notices) == 1  # error→online（復旧）は通知する
+
+
+def test_cleanup_old_samples(monkeypatch):
+    conn = FakeConn()
+    monkeypatch.setattr(app, "_db_pool", FakePool(conn))
+    asyncio.run(app.cleanup_old_samples())
+    assert len(conn.executed) == 1
+    assert "DELETE FROM service_samples" in conn.executed[0]

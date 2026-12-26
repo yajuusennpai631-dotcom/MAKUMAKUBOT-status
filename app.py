@@ -39,6 +39,27 @@ _cache = {"at": 0.0, "data": None}
 _lock = asyncio.Lock()
 _db_pool = None
 _monitor_task = None
+_http_client = None
+
+# Serverless（sleepApplication）対象。レイテンシ計測プローブ自体が
+# 起床させてしまうため計測せず、Railway APIのデプロイ状態で表示する。
+SLEEPABLE_SERVICES = frozenset({"searxng", "makumabot-redirect"})
+# 稼働率サンプルは5分間隔で十分（状態変化の検知・通知は毎回行う）。
+SAMPLE_INTERVAL_SECONDS = 300
+# /api/uptime が参照するのは最大30日分。それより古いサンプルは消す。
+SAMPLE_RETENTION_DAYS = 35
+CLEANUP_INTERVAL_SECONDS = 86400
+
+def _get_http_client():
+    # 毎回 AsyncClient（SSLコンテキスト・接続プール）を作り直すと
+    # メモリ断片化とTLSハンドシェイクが増えるため、1つを共有する。
+    global _http_client
+    if _http_client is None or _http_client.is_closed:
+        _http_client = httpx.AsyncClient(
+            headers={"User-Agent": "MakumabotStatus/1.0"},
+            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+        )
+    return _http_client
 
 PAGE = r"""<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -282,77 +303,81 @@ async def fetch_status():
             "notice": "管理者による初期設定が必要です。RAILWAY_TOKEN をRailwayの環境変数に設定してください。",
         }
 
-    async with httpx.AsyncClient() as client:
-        data = await gql(
-            client,
-            """query workspaceProjects($workspaceId: String!) {
-              projects(workspaceId: $workspaceId) {
-                edges { node {
-                  id name
-                  services { edges { node { id name } } }
-                  environments { edges { node { id name } } }
-                } }
-              }
-            }""",
-            {"workspaceId": WORKSPACE_ID},
-        )
-        projects = [edge["node"] for edge in data.get("projects", {}).get("edges", [])]
-        sem = asyncio.Semaphore(6)
+    client = _get_http_client()
+    data = await gql(
+        client,
+        """query workspaceProjects($workspaceId: String!) {
+          projects(workspaceId: $workspaceId) {
+            edges { node {
+              id name
+              services { edges { node { id name } } }
+              environments { edges { node { id name } } }
+            } }
+          }
+        }""",
+        {"workspaceId": WORKSPACE_ID},
+    )
+    projects = [edge["node"] for edge in data.get("projects", {}).get("edges", [])]
+    sem = asyncio.Semaphore(4)
 
-        async def service_status(project, service, environment):
-            async with sem:
-                try:
-                    result = await gql(
-                        client,
-                        """query serviceInstance($serviceId: String!, $environmentId: String!) {
-                          serviceInstance(serviceId: $serviceId, environmentId: $environmentId) {
-                            serviceName latestDeployment { status createdAt } domains { serviceDomains { domain } customDomains { domain } }
-                          }
-                        }""",
-                        {"serviceId": service["id"], "environmentId": environment["id"]},
-                    )
-                    instance = result.get("serviceInstance") or {}
-                    deployment = instance.get("latestDeployment") or {}
-                    raw = deployment.get("status", "OFFLINE")
-                    state = {
-                        "SUCCESS": "online",
-                        "SLEEPING": "sleeping",
-                        "BUILDING": "deploying",
-                        "DEPLOYING": "deploying",
-                        "INITIALIZING": "deploying",
-                        "QUEUED": "deploying",
-                        "WAITING": "deploying",
-                        "NEEDS_APPROVAL": "deploying",
-                        "FAILED": "error",
-                        "CRASHED": "error",
-                        "THROTTLED": "error",
-                    }.get(raw, "offline")
-                    domain_items=(instance.get("domains") or {}).get("serviceDomains", []) + (instance.get("domains") or {}).get("customDomains", [])
-                    domain=next((x.get("domain") for x in domain_items if x.get("domain")), None)
-                    latency=None
-                    if domain and state == "online":
-                        try:
-                            started=time.perf_counter()
-                            await client.get("https://"+domain,timeout=5.0,follow_redirects=True)
-                            latency=round((time.perf_counter()-started)*1000)
-                        except Exception:
-                            latency=None
-                    return {"id": service["id"], "name": service["name"], "state": state, "response_ms": latency}
-                except Exception:
-                    return {"id": service["id"], "name": service["name"], "state": "unknown", "response_ms": None}
+    async def service_status(project, service, environment):
+        async with sem:
+            try:
+                result = await gql(
+                    client,
+                    """query serviceInstance($serviceId: String!, $environmentId: String!) {
+                      serviceInstance(serviceId: $serviceId, environmentId: $environmentId) {
+                        serviceName latestDeployment { status createdAt } domains { serviceDomains { domain } customDomains { domain } }
+                      }
+                    }""",
+                    {"serviceId": service["id"], "environmentId": environment["id"]},
+                )
+                instance = result.get("serviceInstance") or {}
+                deployment = instance.get("latestDeployment") or {}
+                raw = deployment.get("status", "OFFLINE")
+                state = {
+                    "SUCCESS": "online",
+                    "SLEEPING": "sleeping",
+                    "BUILDING": "deploying",
+                    "DEPLOYING": "deploying",
+                    "INITIALIZING": "deploying",
+                    "QUEUED": "deploying",
+                    "WAITING": "deploying",
+                    "NEEDS_APPROVAL": "deploying",
+                    "FAILED": "error",
+                    "CRASHED": "error",
+                    "THROTTLED": "error",
+                }.get(raw, "offline")
+                domain_items=(instance.get("domains") or {}).get("serviceDomains", []) + (instance.get("domains") or {}).get("customDomains", [])
+                domain=next((x.get("domain") for x in domain_items if x.get("domain")), None)
+                latency=None
+                # Serverless（sleepApplication）対象は、レイテンシ計測の
+                # プローブ自体が起床させてしまうため計測しない。
+                # 状態はRailway APIのデプロイ状態で表示する。
+                sleepable = service["name"] in SLEEPABLE_SERVICES
+                if domain and state == "online" and not sleepable:
+                    try:
+                        started=time.perf_counter()
+                        await client.get("https://"+domain,timeout=5.0,follow_redirects=True)
+                        latency=round((time.perf_counter()-started)*1000)
+                    except Exception:
+                        latency=None
+                return {"id": service["id"], "name": service["name"], "state": state, "response_ms": latency}
+            except Exception:
+                return {"id": service["id"], "name": service["name"], "state": "unknown", "response_ms": None}
 
-        output = []
-        for project in projects:
-            envs = project.get("environments", {}).get("edges", [])
-            environment = next((e["node"] for e in envs if e["node"]["name"].lower() == "production"), None)
-            if environment is None and envs:
-                environment = envs[0]["node"]
-            services = [e["node"] for e in project.get("services", {}).get("edges", [])]
-            if environment:
-                statuses = await asyncio.gather(*(service_status(project, s, environment) for s in services))
-            else:
-                statuses = [{"id": s["id"], "name": s["name"], "state": "unknown", "response_ms": None} for s in services]
-            output.append({"name": project["name"], "services": sorted(statuses, key=lambda s: s["name"].lower())})
+    output = []
+    for project in projects:
+        envs = project.get("environments", {}).get("edges", [])
+        environment = next((e["node"] for e in envs if e["node"]["name"].lower() == "production"), None)
+        if environment is None and envs:
+            environment = envs[0]["node"]
+        services = [e["node"] for e in project.get("services", {}).get("edges", [])]
+        if environment:
+            statuses = await asyncio.gather(*(service_status(project, s, environment) for s in services))
+        else:
+            statuses = [{"id": s["id"], "name": s["name"], "state": "unknown", "response_ms": None} for s in services]
+        output.append({"name": project["name"], "services": sorted(statuses, key=lambda s: s["name"].lower())})
 
     return {
         "updatedAt": datetime.now(timezone.utc).isoformat(),
@@ -409,12 +434,8 @@ async def public_status():
         now = time.monotonic()
         if _public_cache["data"] is not None and now - _public_cache["at"] < 45:
             return JSONResponse(_public_cache["data"])
-        try:
-            client = httpx.AsyncClient(headers={"User-Agent": "MakumabotStatus/1.0"})
-        except Exception:
-            client = httpx.AsyncClient(headers={"User-Agent": "MakumabotStatus/1.0"}, trust_env=False)
-        async with client:
-            services = await asyncio.gather(*(_probe_public(client, s) for s in PUBLIC_SERVICES))
+        client = _get_http_client()
+        services = await asyncio.gather(*(_probe_public(client, s) for s in PUBLIC_SERVICES))
         result = {
             "checked_at": datetime.now(timezone.utc).isoformat(),
             "services": list(services),
@@ -444,7 +465,7 @@ async def status():
             return JSONResponse({"error": "status temporarily unavailable"}, status_code=503)
 
 
-async def persist_events(data):
+async def persist_events(data, record_sample=True):
     if _db_pool is None or data.get("notice"):
         return
     async with _db_pool.acquire() as conn:
@@ -454,7 +475,8 @@ async def persist_events(data):
                     "SELECT state FROM service_states WHERE service_id=$1",
                     service["id"],
                 )
-                await conn.execute("INSERT INTO service_samples(service_id,state,response_ms) VALUES($1,$2,$3)", service["id"], service["state"], service.get("response_ms"))
+                if record_sample:
+                    await conn.execute("INSERT INTO service_samples(service_id,state,response_ms) VALUES($1,$2,$3)", service["id"], service["state"], service.get("response_ms"))
                 if row is None:
                     await conn.execute(
                         "INSERT INTO service_states(service_id, project_name, service_name, state, updated_at) VALUES($1,$2,$3,$4,NOW())",
@@ -482,23 +504,47 @@ async def persist_events(data):
                         "UPDATE service_states SET project_name=$2, service_name=$3, state=$4, updated_at=NOW() WHERE service_id=$1",
                         service["id"], project["name"], service["name"], new,
                     )
-                    if new in ("offline", "error", "online"):
+                    # Serverless対象の起床（sleeping→online）では通知しない。
+                    if new in ("offline", "error") or (new == "online" and old in ("offline", "error", "unknown")):
                         await send_discord_notice(project["name"], service["name"], message)
 
 async def send_discord_notice(project_name, service_name, message):
     if not DISCORD_WEBHOOK_URL:
         return
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            await client.post(DISCORD_WEBHOOK_URL, json={"content": f"【Makumabot Status】\\n{project_name} / {service_name}\\n{message}"})
+        await _get_http_client().post(DISCORD_WEBHOOK_URL, json={"content": f"【Makumabot Status】\n{project_name} / {service_name}\n{message}"}, timeout=8)
     except Exception:
         pass
 
+async def cleanup_old_samples():
+    if _db_pool is None:
+        return
+    async with _db_pool.acquire() as conn:
+        # 初回は溜まった分が多いため、1万行ずつ区切って消す。
+        for _ in range(100):
+            deleted = await conn.execute(
+                "DELETE FROM service_samples WHERE id IN ("
+                "SELECT id FROM service_samples "
+                "WHERE sampled_at < NOW() - ($1 || ' days')::interval LIMIT 10000)",
+                str(SAMPLE_RETENTION_DAYS),
+            )
+            if not deleted.endswith(" 10000"):
+                break
+
 async def monitor_loop():
+    last_sample_at = 0.0
+    last_cleanup_at = 0.0
     while True:
         try:
             result = await fetch_status()
-            await persist_events(result)
+            now = time.monotonic()
+            record_sample = now - last_sample_at >= SAMPLE_INTERVAL_SECONDS
+            await persist_events(result, record_sample=record_sample)
+            if record_sample:
+                last_sample_at = now
+            if now - last_cleanup_at >= CLEANUP_INTERVAL_SECONDS:
+                await cleanup_old_samples()
+                last_cleanup_at = now
             _cache.update(at=time.monotonic(), data=result)
         except Exception:
             pass
@@ -511,7 +557,44 @@ async def startup():
     if database_url:
         for attempt in range(12):
             try:
-                _db_pool = await asyncpg.create_pool(database_url, min_size=1, max_size=4, command_timeout=15)
+                _db_pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2, command_timeout=15)
+                async with _db_pool.acquire() as conn:
+                    await conn.execute("""
+                        CREATE TABLE IF NOT EXISTS service_states (
+                            service_id TEXT PRIMARY KEY,
+                            project_name TEXT NOT NULL,
+                            service_name TEXT NOT NULL,
+                            state TEXT NOT NULL,
+                            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        );
+                        CREATE TABLE IF NOT EXISTS service_events (
+                            id BIGSERIAL PRIMARY KEY,
+                            service_id TEXT NOT NULL,
+                            project_name TEXT NOT NULL,
+                            service_name TEXT NOT NULL,
+                            previous_state TEXT NOT NULL,
+                            new_state TEXT NOT NULL,
+                            message TEXT NOT NULL,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        );
+                        CREATE INDEX IF NOT EXISTS service_events_created_idx ON service_events(created_at DESC);
+                        CREATE TABLE IF NOT EXISTS service_samples (id BIGSERIAL PRIMARY KEY, service_id TEXT NOT NULL, state TEXT NOT NULL, response_ms INTEGER, sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+                        CREATE INDEX IF NOT EXISTS service_samples_service_time_idx ON service_samples(service_id, sampled_at DESC);
+                    """)
+                break
+            except Exception:
+                if _db_pool:
+                    await _db_pool.close()
+                    _db_pool = None
+                await asyncio.sleep(5)
+@app.on_event("startup")
+async def startup():
+    global _db_pool, _monitor_task
+    database_url = os.getenv("DATABASE_URL")
+    if database_url:
+        for attempt in range(12):
+            try:
+                _db_pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2, command_timeout=15)
                 async with _db_pool.acquire() as conn:
                     await conn.execute("""
                         CREATE TABLE IF NOT EXISTS service_states (
@@ -549,6 +632,8 @@ async def shutdown():
         _monitor_task.cancel()
     if _db_pool:
         await _db_pool.close()
+    if _http_client is not None and not _http_client.is_closed:
+        await _http_client.aclose()
 
 @app.get("/api/uptime")
 async def uptime():
@@ -637,6 +722,10 @@ async def receive_searxng_status(request: Request):
     except Exception:
         return JSONResponse({"ok": False, "error": "invalid_json"}, status_code=400)
     now = datetime.now(timezone.utc).isoformat()
+    # エンジン名が増え続けてもメモリを食わないよう古いものから間引く。
+    if len(SEARXNG_ENGINE_STATUS) > 200:
+        for old_name in sorted(SEARXNG_ENGINE_STATUS, key=lambda n: SEARXNG_ENGINE_STATUS[n].get("last_seen", ""))[: len(SEARXNG_ENGINE_STATUS) - 200]:
+            del SEARXNG_ENGINE_STATUS[old_name]
     observed = body.get("observed", [])
     failures = body.get("unresponsive", [])
     if not isinstance(observed, list) or not isinstance(failures, list):
@@ -766,13 +855,13 @@ async def uptime_kuma_status():
     dashboard_url = UPTIME_KUMA_URL
     status_page_url = f"{UPTIME_KUMA_URL}/status/{UPTIME_KUMA_STATUS_SLUG}"
     try:
-        async with httpx.AsyncClient(timeout=8, follow_redirects=True) as client:
-            page_response = await client.get(f"{UPTIME_KUMA_URL}/api/status-page/{UPTIME_KUMA_STATUS_SLUG}")
-            page_response.raise_for_status()
-            heartbeat_response = await client.get(f"{UPTIME_KUMA_URL}/api/status-page/heartbeat/{UPTIME_KUMA_STATUS_SLUG}")
-            heartbeat_response.raise_for_status()
-            page = page_response.json()
-            heartbeat = heartbeat_response.json()
+        client = _get_http_client()
+        page_response = await client.get(f"{UPTIME_KUMA_URL}/api/status-page/{UPTIME_KUMA_STATUS_SLUG}", timeout=8, follow_redirects=True)
+        page_response.raise_for_status()
+        heartbeat_response = await client.get(f"{UPTIME_KUMA_URL}/api/status-page/heartbeat/{UPTIME_KUMA_STATUS_SLUG}", timeout=8, follow_redirects=True)
+        heartbeat_response.raise_for_status()
+        page = page_response.json()
+        heartbeat = heartbeat_response.json()
     except (httpx.HTTPError, ValueError):
         return JSONResponse({"configured": True, "available": False, "dashboard_url": dashboard_url})
 
