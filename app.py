@@ -1,6 +1,8 @@
 import asyncio
 import hmac
 import os
+import sqlite3
+import threading
 import time
 from datetime import datetime, timezone, timedelta
 
@@ -20,24 +22,21 @@ MAINTENANCE_START = os.getenv("MAINTENANCE_START", "")
 MAINTENANCE_END = os.getenv("MAINTENANCE_END", "")
 HEARTBEAT_TOKENS = {
     "makumakubotmini": os.getenv("HEARTBEAT_TOKEN_MINI", ""),
-    "aisousakubot": os.getenv("HEARTBEAT_TOKEN_AISOUSAKU", ""),
 }
 HEARTBEAT_NAMES = {
     "makumakubotmini": "Makumabot",
-    "aisousakubot": "AISOUSAKUBOT",
 }
 HEARTBEATS = {}
 HEARTBEAT_TIMEOUT_SECONDS = 180
 SEARXNG_ENGINE_STATUS = {}
-UPTIME_KUMA_URL = os.getenv("UPTIME_KUMA_URL", "").rstrip("/")
-UPTIME_KUMA_STATUS_SLUG = os.getenv("UPTIME_KUMA_STATUS_SLUG", "makumaku").strip()
 # サポート招待の中央定義（本体 brand.SUPPORT_INVITE_URL と同じ値にそろえる）
 SUPPORT_INVITE_URL = "https://discord.gg/B2vHwmTkAK"
 
 app = FastAPI(title="Makumabot Status")
 _cache = {"at": 0.0, "data": None}
 _lock = asyncio.Lock()
-_db_pool = None
+_db_conn = None
+_db_lock = threading.Lock()
 _monitor_task = None
 _http_client = None
 
@@ -465,48 +464,174 @@ async def status():
             return JSONResponse({"error": "status temporarily unavailable"}, status_code=503)
 
 
-async def persist_events(data, record_sample=True):
-    if _db_pool is None or data.get("notice"):
+def _db_path():
+    path = os.getenv("STATUS_DB_PATH", "")
+    if path:
+        return path
+    if os.path.isdir("/data"):
+        return "/data/status.db"
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "status.db")
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _parse_iso(value):
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _db_init():
+    global _db_conn
+    path = _db_path()
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    _db_conn = sqlite3.connect(path, check_same_thread=False)
+    _db_conn.row_factory = sqlite3.Row
+    with _db_lock:
+        _db_conn.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS service_states (
+                service_id TEXT PRIMARY KEY,
+                project_name TEXT NOT NULL,
+                service_name TEXT NOT NULL,
+                state TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS service_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                service_id TEXT NOT NULL,
+                project_name TEXT NOT NULL,
+                service_name TEXT NOT NULL,
+                previous_state TEXT NOT NULL,
+                new_state TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS service_events_created_idx ON service_events(created_at DESC);
+            CREATE TABLE IF NOT EXISTS service_samples (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                service_id TEXT NOT NULL,
+                state TEXT NOT NULL,
+                response_ms INTEGER,
+                sampled_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS service_samples_service_time_idx ON service_samples(service_id, sampled_at DESC);
+        """)
+        _db_conn.commit()
+    return path
+
+
+async def _migrate_from_postgres():
+    """初回だけ、旧Postgresの履歴をSQLiteへ移す。移行済みなら何もしない。"""
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url or _db_conn is None:
         return
-    async with _db_pool.acquire() as conn:
+    with _db_lock:
+        existing = _db_conn.execute("SELECT COUNT(*) FROM service_samples").fetchone()[0]
+        existing += _db_conn.execute("SELECT COUNT(*) FROM service_events").fetchone()[0]
+    if existing:
+        return
+    try:
+        pool = await asyncpg.create_pool(database_url, min_size=1, max_size=1, command_timeout=30)
+    except Exception:
+        return
+    try:
+        async with pool.acquire() as conn:
+            states = await conn.fetch("SELECT service_id, project_name, service_name, state, updated_at FROM service_states")
+            events = await conn.fetch("SELECT service_id, project_name, service_name, previous_state, new_state, message, created_at FROM service_events ORDER BY created_at")
+            samples = await conn.fetch(
+                "SELECT service_id, state, response_ms, sampled_at FROM service_samples "
+                "WHERE sampled_at >= NOW() - ($1 || ' days')::interval ORDER BY sampled_at",
+                str(SAMPLE_RETENTION_DAYS),
+            )
+    except Exception:
+        return
+    finally:
+        await pool.close()
+    with _db_lock:
+        _db_conn.executemany(
+            "INSERT OR REPLACE INTO service_states VALUES(?,?,?,?,?)",
+            [(r["service_id"], r["project_name"], r["service_name"], r["state"], r["updated_at"].isoformat()) for r in states],
+        )
+        _db_conn.executemany(
+            "INSERT INTO service_events(service_id, project_name, service_name, previous_state, new_state, message, created_at) VALUES(?,?,?,?,?,?,?)",
+            [(r["service_id"], r["project_name"], r["service_name"], r["previous_state"], r["new_state"], r["message"], r["created_at"].isoformat()) for r in events],
+        )
+        _db_conn.executemany(
+            "INSERT INTO service_samples(service_id, state, response_ms, sampled_at) VALUES(?,?,?,?)",
+            [(r["service_id"], r["state"], r["response_ms"], r["sampled_at"].isoformat()) for r in samples],
+        )
+        _db_conn.commit()
+
+
+def _persist_events_sync(data, record_sample=True):
+    notices = []
+    if _db_conn is None or data.get("notice"):
+        return notices
+    now = _now_iso()
+    with _db_lock:
         for project in data.get("projects", []):
             for service in project.get("services", []):
-                row = await conn.fetchrow(
-                    "SELECT state FROM service_states WHERE service_id=$1",
-                    service["id"],
-                )
+                row = _db_conn.execute(
+                    "SELECT state FROM service_states WHERE service_id=?", (service["id"],)
+                ).fetchone()
                 if record_sample:
-                    await conn.execute("INSERT INTO service_samples(service_id,state,response_ms) VALUES($1,$2,$3)", service["id"], service["state"], service.get("response_ms"))
+                    _db_conn.execute(
+                        "INSERT INTO service_samples(service_id,state,response_ms,sampled_at) VALUES(?,?,?,?)",
+                        (service["id"], service["state"], service.get("response_ms"), now),
+                    )
                 if row is None:
-                    await conn.execute(
-                        "INSERT INTO service_states(service_id, project_name, service_name, state, updated_at) VALUES($1,$2,$3,$4,NOW())",
-                        service["id"], project["name"], service["name"], service["state"],
+                    _db_conn.execute(
+                        "INSERT INTO service_states(service_id, project_name, service_name, state, updated_at) VALUES(?,?,?,?,?)",
+                        (service["id"], project["name"], service["name"], service["state"], now),
                     )
                 elif row["state"] != service["state"]:
                     old, new = row["state"], service["state"]
                     labels = {"online":"稼働中","offline":"停止中","error":"障害","deploying":"デプロイ中","sleeping":"スリープ","unknown":"状態不明"}
                     if new == "online" and old in ("offline", "error", "unknown"):
-                        failure = await conn.fetchrow("SELECT created_at FROM service_events WHERE service_id=$1 AND new_state IN ('offline','error') ORDER BY created_at DESC LIMIT 1", service["id"])
+                        failure = _db_conn.execute(
+                            "SELECT created_at FROM service_events WHERE service_id=? AND new_state IN ('offline','error') ORDER BY created_at DESC LIMIT 1",
+                            (service["id"],),
+                        ).fetchone()
                         duration = ""
                         if failure:
-                            seconds=max(0,int((datetime.now(timezone.utc)-failure["created_at"]).total_seconds()))
-                            duration=f"（復旧まで {seconds//3600}時間{(seconds%3600)//60}分）"
-                        message = "復旧を検知"+duration
+                            failure_at = _parse_iso(failure["created_at"])
+                            if failure_at:
+                                seconds = max(0, int((datetime.now(timezone.utc) - failure_at).total_seconds()))
+                                duration = f"（復旧まで {seconds//3600}時間{(seconds%3600)//60}分）"
+                        message = "復旧を検知" + duration
                     elif new in ("offline", "error"):
                         message = "停止・障害を検知"
                     else:
                         message = labels.get(old, old) + " → " + labels.get(new, new)
-                    await conn.execute(
-                        "INSERT INTO service_events(service_id, project_name, service_name, previous_state, new_state, message) VALUES($1,$2,$3,$4,$5,$6)",
-                        service["id"], project["name"], service["name"], old, new, message,
+                    _db_conn.execute(
+                        "INSERT INTO service_events(service_id, project_name, service_name, previous_state, new_state, message, created_at) VALUES(?,?,?,?,?,?,?)",
+                        (service["id"], project["name"], service["name"], old, new, message, now),
                     )
-                    await conn.execute(
-                        "UPDATE service_states SET project_name=$2, service_name=$3, state=$4, updated_at=NOW() WHERE service_id=$1",
-                        service["id"], project["name"], service["name"], new,
+                    _db_conn.execute(
+                        "UPDATE service_states SET project_name=?, service_name=?, state=?, updated_at=? WHERE service_id=?",
+                        (project["name"], service["name"], new, now, service["id"]),
                     )
                     # Serverless対象の起床（sleeping→online）では通知しない。
                     if new in ("offline", "error") or (new == "online" and old in ("offline", "error", "unknown")):
-                        await send_discord_notice(project["name"], service["name"], message)
+                        notices.append((project["name"], service["name"], message))
+        _db_conn.commit()
+    return notices
+
+
+async def persist_events(data, record_sample=True):
+    notices = await asyncio.to_thread(_persist_events_sync, data, record_sample)
+    for project_name, service_name, message in notices:
+        await send_discord_notice(project_name, service_name, message)
+
 
 async def send_discord_notice(project_name, service_name, message):
     if not DISCORD_WEBHOOK_URL:
@@ -516,20 +641,19 @@ async def send_discord_notice(project_name, service_name, message):
     except Exception:
         pass
 
-async def cleanup_old_samples():
-    if _db_pool is None:
+
+def _cleanup_old_samples_sync():
+    if _db_conn is None:
         return
-    async with _db_pool.acquire() as conn:
-        # 初回は溜まった分が多いため、1万行ずつ区切って消す。
-        for _ in range(100):
-            deleted = await conn.execute(
-                "DELETE FROM service_samples WHERE id IN ("
-                "SELECT id FROM service_samples "
-                "WHERE sampled_at < NOW() - ($1 || ' days')::interval LIMIT 10000)",
-                str(SAMPLE_RETENTION_DAYS),
-            )
-            if not deleted.endswith(" 10000"):
-                break
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=SAMPLE_RETENTION_DAYS)).isoformat()
+    with _db_lock:
+        _db_conn.execute("DELETE FROM service_samples WHERE sampled_at < ?", (cutoff,))
+        _db_conn.commit()
+
+
+async def cleanup_old_samples():
+    await asyncio.to_thread(_cleanup_old_samples_sync)
+
 
 async def monitor_loop():
     last_sample_at = 0.0
@@ -552,130 +676,86 @@ async def monitor_loop():
 
 @app.on_event("startup")
 async def startup():
-    global _db_pool, _monitor_task
-    database_url = os.getenv("DATABASE_URL")
-    if database_url:
-        for attempt in range(12):
-            try:
-                _db_pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2, command_timeout=15)
-                async with _db_pool.acquire() as conn:
-                    await conn.execute("""
-                        CREATE TABLE IF NOT EXISTS service_states (
-                            service_id TEXT PRIMARY KEY,
-                            project_name TEXT NOT NULL,
-                            service_name TEXT NOT NULL,
-                            state TEXT NOT NULL,
-                            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                        );
-                        CREATE TABLE IF NOT EXISTS service_events (
-                            id BIGSERIAL PRIMARY KEY,
-                            service_id TEXT NOT NULL,
-                            project_name TEXT NOT NULL,
-                            service_name TEXT NOT NULL,
-                            previous_state TEXT NOT NULL,
-                            new_state TEXT NOT NULL,
-                            message TEXT NOT NULL,
-                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                        );
-                        CREATE INDEX IF NOT EXISTS service_events_created_idx ON service_events(created_at DESC);
-                        CREATE TABLE IF NOT EXISTS service_samples (id BIGSERIAL PRIMARY KEY, service_id TEXT NOT NULL, state TEXT NOT NULL, response_ms INTEGER, sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-                        CREATE INDEX IF NOT EXISTS service_samples_service_time_idx ON service_samples(service_id, sampled_at DESC);
-                    """)
-                break
-            except Exception:
-                if _db_pool:
-                    await _db_pool.close()
-                    _db_pool = None
-                await asyncio.sleep(5)
-@app.on_event("startup")
-async def startup():
-    global _db_pool, _monitor_task
-    database_url = os.getenv("DATABASE_URL")
-    if database_url:
-        for attempt in range(12):
-            try:
-                _db_pool = await asyncpg.create_pool(database_url, min_size=1, max_size=2, command_timeout=15)
-                async with _db_pool.acquire() as conn:
-                    await conn.execute("""
-                        CREATE TABLE IF NOT EXISTS service_states (
-                            service_id TEXT PRIMARY KEY,
-                            project_name TEXT NOT NULL,
-                            service_name TEXT NOT NULL,
-                            state TEXT NOT NULL,
-                            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                        );
-                        CREATE TABLE IF NOT EXISTS service_events (
-                            id BIGSERIAL PRIMARY KEY,
-                            service_id TEXT NOT NULL,
-                            project_name TEXT NOT NULL,
-                            service_name TEXT NOT NULL,
-                            previous_state TEXT NOT NULL,
-                            new_state TEXT NOT NULL,
-                            message TEXT NOT NULL,
-                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                        );
-                        CREATE INDEX IF NOT EXISTS service_events_created_idx ON service_events(created_at DESC);
-                        CREATE TABLE IF NOT EXISTS service_samples (id BIGSERIAL PRIMARY KEY, service_id TEXT NOT NULL, state TEXT NOT NULL, response_ms INTEGER, sampled_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
-                        CREATE INDEX IF NOT EXISTS service_samples_service_time_idx ON service_samples(service_id, sampled_at DESC);
-                    """)
-                break
-            except Exception:
-                if _db_pool:
-                    await _db_pool.close()
-                    _db_pool = None
-                await asyncio.sleep(5)
+    global _monitor_task
+    try:
+        _db_init()
+        await _migrate_from_postgres()
+    except Exception:
+        pass
     _monitor_task = asyncio.create_task(monitor_loop())
+
 
 @app.on_event("shutdown")
 async def shutdown():
     if _monitor_task:
         _monitor_task.cancel()
-    if _db_pool:
-        await _db_pool.close()
+    if _db_conn is not None:
+        _db_conn.close()
     if _http_client is not None and not _http_client.is_closed:
         await _http_client.aclose()
 
-@app.get("/api/uptime")
-async def uptime():
-    if _db_pool is None:
-        return JSONResponse({"uptime": {}})
-    now=datetime.now(timezone.utc)
-    result={}
-    async with _db_pool.acquire() as conn:
-        ids=await conn.fetch("SELECT DISTINCT service_id FROM service_samples")
-        for item in ids:
-            samples=await conn.fetch("SELECT state,sampled_at FROM service_samples WHERE service_id=$1 AND sampled_at >= NOW()-INTERVAL '30 days' ORDER BY sampled_at",item["service_id"])
+
+def _uptime_sync():
+    if _db_conn is None:
+        return {}
+    now = datetime.now(timezone.utc)
+    since = (now - timedelta(days=30)).isoformat()
+    result = {}
+    with _db_lock:
+        ids = [r["service_id"] for r in _db_conn.execute("SELECT DISTINCT service_id FROM service_samples").fetchall()]
+        for service_id in ids:
+            rows = _db_conn.execute(
+                "SELECT state, sampled_at FROM service_samples WHERE service_id=? AND sampled_at >= ? ORDER BY sampled_at",
+                (service_id, since),
+            ).fetchall()
+            samples = [(r["state"], _parse_iso(r["sampled_at"])) for r in rows]
+            samples = [(state, at) for state, at in samples if at is not None]
             if not samples:
                 continue
-            values={}
-            for key,days in (("24h",1),("7d",7),("30d",30)):
-                first=max(now-timedelta(days=days),samples[0]["sampled_at"])
-                covered=max(0,(now-first).total_seconds())
-                up=0.0
-                for i,sample in enumerate(samples):
-                    a=max(first,sample["sampled_at"])
-                    b=min(now,samples[i+1]["sampled_at"] if i+1<len(samples) else now)
-                    if b>a and sample["state"]=="online": up+=(b-a).total_seconds()
-                values[key]={"percent": round(up/covered*100,2) if covered>0 else None, "coverage_hours": round(covered/3600,1)}
-            result[item["service_id"]]=values
-    return JSONResponse({"uptime": result})
+            values = {}
+            for key, days in (("24h", 1), ("7d", 7), ("30d", 30)):
+                first = max(now - timedelta(days=days), samples[0][1])
+                covered = max(0, (now - first).total_seconds())
+                up = 0.0
+                for i, (state, at) in enumerate(samples):
+                    a = max(first, at)
+                    b = min(now, samples[i + 1][1] if i + 1 < len(samples) else now)
+                    if b > a and state == "online":
+                        up += (b - a).total_seconds()
+                values[key] = {"percent": round(up / covered * 100, 2) if covered > 0 else None, "coverage_hours": round(covered / 3600, 1)}
+            result[service_id] = values
+    return result
 
-@app.get("/api/events")
-async def events():
-    if _db_pool is None:
-        return JSONResponse({"events": [], "notice": "履歴データベースに接続できません"})
-    async with _db_pool.acquire() as conn:
-        rows = await conn.fetch("""
+
+@app.get("/api/uptime")
+async def uptime():
+    return JSONResponse({"uptime": await asyncio.to_thread(_uptime_sync)})
+
+
+def _events_sync():
+    if _db_conn is None:
+        return None
+    with _db_lock:
+        rows = _db_conn.execute("""
             SELECT service_id, project_name, service_name, previous_state, new_state, message, created_at
             FROM service_events ORDER BY created_at DESC LIMIT 150
-        """)
-    return JSONResponse({"events": [
+        """).fetchall()
+    return [
         {"service_id": r["service_id"], "project_name": r["project_name"],
          "service_name": r["service_name"], "previous_state": r["previous_state"],
          "new_state": r["new_state"], "message": r["message"],
-         "created_at": r["created_at"].isoformat()}
+         "created_at": r["created_at"]}
         for r in rows
-    ]})
+    ]
+
+
+@app.get("/api/events")
+async def events():
+    rows = await asyncio.to_thread(_events_sync)
+    if rows is None:
+        return JSONResponse({"events": [], "notice": "履歴データベースに接続できません"})
+    return JSONResponse({"events": rows})
+
 
 @app.post("/api/heartbeat/{bot_id}")
 async def receive_heartbeat(bot_id: str, request: Request):
@@ -844,59 +924,6 @@ async def bot_status():
             "version": record.get("version") if record else None,
         })
     return JSONResponse({"bots": result})
-
-
-@app.get("/api/uptime-kuma")
-async def uptime_kuma_status():
-    if not UPTIME_KUMA_URL or not UPTIME_KUMA_STATUS_SLUG:
-        return JSONResponse({"configured": False})
-    if any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for char in UPTIME_KUMA_STATUS_SLUG):
-        return JSONResponse({"configured": False})
-    dashboard_url = UPTIME_KUMA_URL
-    status_page_url = f"{UPTIME_KUMA_URL}/status/{UPTIME_KUMA_STATUS_SLUG}"
-    try:
-        client = _get_http_client()
-        page_response = await client.get(f"{UPTIME_KUMA_URL}/api/status-page/{UPTIME_KUMA_STATUS_SLUG}", timeout=8, follow_redirects=True)
-        page_response.raise_for_status()
-        heartbeat_response = await client.get(f"{UPTIME_KUMA_URL}/api/status-page/heartbeat/{UPTIME_KUMA_STATUS_SLUG}", timeout=8, follow_redirects=True)
-        heartbeat_response.raise_for_status()
-        page = page_response.json()
-        heartbeat = heartbeat_response.json()
-    except (httpx.HTTPError, ValueError):
-        return JSONResponse({"configured": True, "available": False, "dashboard_url": dashboard_url})
-
-    heartbeat_list = heartbeat.get("heartbeatList") or {}
-    uptime_list = heartbeat.get("uptimeList") or {}
-    groups = []
-    states = []
-    for group in page.get("publicGroupList") or []:
-        monitors = []
-        for monitor in group.get("monitorList") or []:
-            monitor_id = str(monitor.get("id", ""))
-            beats = heartbeat_list.get(monitor_id) or []
-            latest = beats[-1] if beats else {}
-            raw_state = latest.get("status")
-            state = {1: "online", 0: "error", 2: "pending", 3: "maintenance"}.get(raw_state, "unknown")
-            states.append(state)
-            uptime_ratio = uptime_list.get(f"{monitor_id}_24")
-            monitors.append({
-                "name": str(monitor.get("name") or "Unnamed monitor")[:120],
-                "state": state,
-                "response_ms": latest.get("ping"),
-                "uptime_24h": round(float(uptime_ratio) * 100, 2) if isinstance(uptime_ratio, (int, float)) else None,
-            })
-        groups.append({"name": str(group.get("name") or "Services")[:120], "monitors": monitors})
-
-    overall = "error" if "error" in states else "online" if states and all(state == "online" for state in states) else "unknown"
-    return JSONResponse({
-        "configured": True,
-        "available": True,
-        "title": str((page.get("config") or {}).get("title") or "Uptime Kuma")[:120],
-        "dashboard_url": dashboard_url,
-        "status_page_url": status_page_url,
-        "overall": overall,
-        "groups": groups,
-    })
 
 
 @app.get("/healthz")
