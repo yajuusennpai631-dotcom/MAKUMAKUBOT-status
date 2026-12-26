@@ -87,7 +87,7 @@ h1{font-size:clamp(28px,5vw,42px);margin:0;letter-spacing:-.02em;line-height:1.2
 @keyframes pulse{50%{box-shadow:0 0 0 11px transparent}}@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .overall strong{font-size:19px;display:block}.overall small{color:var(--muted);display:block}
 .refresh{margin-left:auto;border:0;background:var(--coral);color:#fff;border-radius:99px;padding:9px 16px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;min-height:38px;flex:none}.refresh:active{transform:scale(.97)}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin:0 0 8px}.stat{padding:15px 16px;border:1.5px solid var(--line);border-radius:22px;background:var(--card)}.stat span{display:block;color:var(--muted);font-size:11px;font-weight:700}.stat b{font-size:24px;font-weight:850;overflow-wrap:anywhere}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin:0 0 8px}.stat{padding:15px 16px;border:1.5px solid var(--line);border-radius:22px;background:var(--card)}.stat span{display:block;color:var(--muted);font-size:11px;font-weight:700}.stat b{font-size:24px;font-weight:850;overflow-wrap:anywhere}
 h2{font-size:19px;margin:32px 0 6px;display:flex;align-items:center;gap:9px}h2 img{width:26px;height:26px}.note{color:var(--muted);font-size:12.5px;margin:0 0 14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .svc{border:1.5px solid var(--line);border-radius:24px;background:var(--card);padding:17px 18px;display:flex;flex-direction:column;gap:8px;transition:transform .18s ease,border-color .18s ease;animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
@@ -107,6 +107,16 @@ h2{font-size:19px;margin:32px 0 6px;display:flex;align-items:center;gap:9px}h2 i
 .tl time{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}.tl i{width:9px;height:9px;border-radius:50%;background:var(--coral);margin-top:6px}.tl.failure i{background:var(--red)}.tl.recovery i{background:var(--green)}
 .tl div{font-size:12.5px;overflow-wrap:anywhere}.tl small{display:block;color:var(--muted)}
 .empty{color:var(--muted);font-size:12.5px;padding:12px 2px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.tabs button{border:1.5px solid var(--line);background:transparent;color:var(--muted);border-radius:99px;padding:7px 14px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;min-height:36px}.tabs button[aria-pressed="true"]{background:var(--coral);border-color:var(--coral);color:#fff}
+.svc details{border-top:1px solid rgba(247,107,105,.16);padding-top:8px}.svc summary{cursor:pointer;font-size:12px;font-weight:800;color:var(--coral2);padding:4px 0;list-style:none}.svc summary::-webkit-details-marker{display:none}.svc summary:after{content:" ▾"}.svc details[open ] summary:after{content:" ▴"}
+.detail{display:flex;flex-direction:column;gap:9px;padding-top:8px;font-size:12px;color:var(--muted)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-variant-numeric:tabular-nums}.kv b{color:var(--ink);font-weight:800;text-align:right}
+.uptime-row{display:grid;grid-template-columns:52px 1fr 64px;align-items:center;gap:9px;font-variant-numeric:tabular-nums}.uptime-row b{color:var(--ink);text-align:right}
+.spark{width:100%;height:44px;display:block}.spark rect{fill:var(--green)}.spark rect.warn{fill:var(--yellow)}.spark rect.bad{fill:var(--red)}.spark rect.none{fill:#3a3a44}
+.spark-label{display:flex;justify-content:space-between;font-size:10.5px}
+.incident{border-left:3px solid var(--red);padding:2px 0 2px 9px}.incident.ok{border-color:var(--green)}
+.tl-day{font-size:11px;font-weight:800;color:var(--coral2);padding:12px 0 2px;letter-spacing:.06em}
+.tl-filter{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.tl-filter button{border:1.5px solid var(--line);background:transparent;color:var(--muted);border-radius:99px;padding:6px 12px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;min-height:34px}.tl-filter button[aria-pressed="true"]{background:var(--card2);color:var(--ink);border-color:var(--coral)}
 footer{margin-top:36px;padding-top:18px;border-top:1.5px solid var(--line);color:var(--muted);font-size:11.5px;display:flex;gap:14px;flex-wrap:wrap;justify-content:space-between}
 footer a{color:var(--muted);display:inline-block;padding:6px 2px}
 body.light{color-scheme:light;--bg:#fff8f5;--card:#fff;--card2:#fff1ec;--ink:#241d1d;--muted:#6f625f;--line:rgba(229,84,80,.4)}
@@ -147,6 +157,8 @@ a:hover,button:hover{transform:none!important}
 <div class="stat"><span data-ja="稼働中" data-en="Operational">稼働中</span><b id="stOnline">—</b></div>
 <div class="stat"><span data-ja="要確認" data-en="Needs attention">要確認</span><b id="stIssues">—</b></div>
 <div class="stat"><span data-ja="最終確認" data-en="Last checked">最終確認</span><b id="stChecked" style="font-size:16px">—</b></div>
+<div class="stat"><span data-ja="平均応答時間" data-en="Avg. response">平均応答時間</span><b id="stAvg">—</b></div>
+<div class="stat"><span id="stUptimeLabel">稼働率（24時間）</span><b id="stUptime">—</b></div>
 </div>
 
 <div id="incidentPanel" class="panel alert" hidden><b data-ja="現在確認されている問題" data-en="Current issues">現在確認されている問題</b><div id="incidentList"></div>
@@ -154,10 +166,17 @@ a:hover,button:hover{transform:none!important}
 <div id="maintenance" class="panel" hidden><b data-ja="メンテナンス情報" data-en="Maintenance">メンテナンス情報</b><p id="maintenanceText"></p></div>
 
 <h2><img src="https://cdn.discordapp.com/emojis/1584375838693130240.png?size=64" alt=""><span data-ja="公開サービス" data-en="Public services">公開サービス</span></h2>
-<p class="note" data-ja="応答時間はこのページからの確認にかかった時間の目安です。短時間の変化は記録されない場合があります。" data-en="Response time is an approximate measurement from this page. Brief changes may not be recorded.">応答時間はこのページからの確認にかかった時間の目安です。短時間の変化は記録されない場合があります。</p>
+<p class="note" data-ja="応答時間はこのページからの確認にかかった時間の目安です。各カードを開くと、稼働率・応答時間の推移・直近の障害を細かく見られます。稼働率は状態を確認できた時間をもとに計算しています。" data-en="Response time is an approximate measurement from this page. Open each card for uptime, response trends and recent incidents. Uptime is calculated over the time the state could be confirmed.">応答時間はこのページからの確認にかかった時間の目安です。各カードを開くと、稼働率・応答時間の推移・直近の障害を細かく見られます。稼働率は状態を確認できた時間をもとに計算しています。</p>
+<div class="tabs" role="group" aria-label="period">
+<button type="button" data-period="24h" aria-pressed="true">24時間</button>
+<button type="button" data-period="7d" aria-pressed="false">7日間</button>
+<button type="button" data-period="30d" aria-pressed="false">30日間</button>
+</div>
 <div class="grid" id="services"><div class="empty">状態を取得しています…</div></div>
 
 <h2><img src="https://cdn.discordapp.com/emojis/1584163614892228718.png?size=64" alt=""><span data-ja="最近の状態変化" data-en="Recent changes">最近の状態変化</span></h2>
+<p class="note" data-ja="障害の検知と復旧だけを表示しています。日付ごとにまとめ、サービスで絞り込めます。" data-en="Only incident detections and recoveries are shown, grouped by day and filterable by service.">障害の検知と復旧だけを表示しています。日付ごとにまとめ、サービスで絞り込めます。</p>
+<div class="tl-filter" id="tlFilter"></div>
 <div class="timeline" id="timeline"><div class="empty">履歴を取得しています…</div></div>
 
 <div class="panel"><b data-ja="困ったときは" data-en="Need help?">困ったときは</b>
@@ -192,19 +211,85 @@ const DESC={
  status:["このステータスページ自体です。","This status page itself."]};
 function stateLabel(s){return{online:t("稼働中","Operational"),error:t("障害","Incident"),checking:t("確認中","Checking"),unknown:t("確認中","Checking"),offline:t("停止中","Offline"),deploying:t("更新中","Updating"),sleeping:t("スリープ","Sleeping"),stale:t("確認中","Checking"),disconnected:t("切断","Disconnected")}[s]||t("確認中","Checking")}
 function stateClass(s){return s==="online"?"online":(s==="error"||s==="offline"||s==="disconnected")?"error":"checking"}
-let lastData=null;
+let lastData=null,period="24h",tlService="all";
+// カードと履歴（Railwayサービス名）の対応。サイト系は同じ本体サービスの記録を使う。
+const HISTORY_OF={bot:"Makumabot",site:"Makumabot",invite:"Makumabot",dashboard:"Makumabot",docs:"Makumabot","api-docs":"Makumabot",api:"Makumabot",mcp:"Makumabot",status:"MAKUMAKUBOT-status"};
+const PUBLIC_NAMES={"Makumabot":"Makumabot","MAKUMAKUBOTmini":"Makumabot","makuma-board":"Makuma board","MAKUMAKUBOT-status":"Makumabot Status","makumabot-redirect":"Legacy URL redirect"};
+function publicName(name){const ja={"makuma-board":"マクマ掲示板","makumabot-redirect":"旧URL転送"};return lang==="ja"?(ja[name]||PUBLIC_NAMES[name]||name):(PUBLIC_NAMES[name]||name)}
+function fmtPct(v){return v==null?"—":v.toFixed(v>=99.95?1:2)+"%"}
+function fmtDur(sec){if(sec==null||sec<0)return"—";const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60);if(d)return t(`${d}日${h}時間`,`${d}d ${h}h`);if(h)return t(`${h}時間${m}分`,`${h}h ${m}m`);return t(`${m}分`,`${m}m`)}
+function ago(iso){if(!iso)return"";const sec=(Date.now()-new Date(iso))/1000;if(sec<90)return t("たった今","just now");return fmtDur(sec)+t("前"," ago")}
+function sparkline(buckets){
+ const wrap=el("div");if(!buckets||!buckets.length)return wrap;
+ const w=300,h=44,bw=w/buckets.length;
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+ svg.setAttribute("viewBox",`0 0 ${w} ${h}`);svg.setAttribute("class","spark");svg.setAttribute("role","img");
+ buckets.forEach((b,i)=>{
+  const r=document.createElementNS("http://www.w3.org/2000/svg","rect");
+  const ratio=b.online_ratio;const bh=ratio==null?6:Math.max(4,ratio*h);
+  r.setAttribute("x",(i*bw+0.5).toFixed(1));r.setAttribute("y",(h-bh).toFixed(1));
+  r.setAttribute("width",Math.max(1,bw-1).toFixed(1));r.setAttribute("height",bh.toFixed(1));r.setAttribute("rx","1.5");
+  r.setAttribute("class",ratio==null?"none":ratio>=0.99?"":ratio>=0.9?"warn":"bad");
+  const title=document.createElementNS("http://www.w3.org/2000/svg","title");
+  title.textContent=new Date(b.t).toLocaleString(lang==="ja"?"ja-JP":"en-US")+" / "+(ratio==null?t("記録なし","no data"):fmtPct(ratio*100))+(b.avg_ms!=null?t(` / 平均 ${b.avg_ms} ms`,` / avg ${b.avg_ms} ms`):"");
+  r.append(title);svg.append(r);
+ });
+ const labels=el("div","spark-label");
+ labels.append(el("span","",new Date(buckets[0].t).toLocaleDateString(lang==="ja"?"ja-JP":"en-US",{month:"numeric",day:"numeric"})),el("span","",period==="24h"?t("1時間ごとの稼働割合","Hourly uptime ratio"):t("1日ごとの稼働割合","Daily uptime ratio")),el("span","",t("現在","now")));
+ wrap.append(svg,labels);return wrap;
+}
+function detailBlock(s,hist,events){
+ const box=el("div","detail");
+ const h=hist&&hist[HISTORY_OF[s.id]];
+ if(s.id==="bot"&&lastData&&lastData.bot){
+  const b=lastData.bot,kv=el("div","kv");
+  if(b.guild_count!=null)kv.append(el("span","",t("導入サーバー数","Servers")),el("b","",String(b.guild_count)));
+  if(b.latency_ms!=null)kv.append(el("span","",t("Discordへの応答","Discord latency")),el("b","",b.latency_ms+" ms"));
+  if(b.last_seen)kv.append(el("span","",t("最終報告","Last report")),el("b","",ago(b.last_seen)));
+  if(kv.children.length)box.append(kv);
+ }
+ if(!h){box.append(el("span","",t("このサービスの履歴記録はありません。","No history recorded for this service.")));return box}
+ for(const key of ["24h","7d","30d"]){
+  const u=h.uptime[key],row=el("div","uptime-row");
+  const bar=el("div","bar"),fill=el("i",u.percent==null?"":u.percent>=99?"":u.percent>=95?"slow":"down");
+  fill.style.width=(u.percent==null?0:u.percent)+"%";bar.append(fill);
+  row.append(el("span","",key==="24h"?t("24時間","24h"):key==="7d"?t("7日間","7d"):t("30日間","30d")),bar,el("b","",fmtPct(u.percent)));
+  box.append(row);
+ }
+ box.append(sparkline(period==="24h"?h.hourly:h.daily.slice(period==="7d"?-7:undefined)));
+ const kv=el("div","kv");
+ if(h.response.avg_24h!=null)kv.append(el("span","",t("平均応答時間（24時間）","Avg response (24h)")),el("b","",h.response.avg_24h+" ms"));
+ if(h.response.p95_24h!=null)kv.append(el("span","",t("応答時間 p95（24時間）","Response p95 (24h)")),el("b","",h.response.p95_24h+" ms"));
+ if(h.state_since)kv.append(el("span","",t("現在の状態が続いている時間","Time in current state")),el("b","",fmtDur((Date.now()-new Date(h.state_since))/1000)));
+ kv.append(el("span","",t("障害の検知（30日間）","Incidents detected (30d)")),el("b","",t(`${h.incidents_30d}回`,`${h.incidents_30d}`)));
+ if(h.downtime_30d_minutes)kv.append(el("span","",t("停止していた時間の合計（30日間）","Total downtime (30d)")),el("b","",fmtDur(h.downtime_30d_minutes*60)));
+ box.append(kv);
+ const mine=(events||[]).filter(e=>e.service_name===HISTORY_OF[s.id]&&(["offline","error"].includes(e.new_state)||e.new_state==="online")).slice(0,3);
+ for(const ev of mine){
+  const failure=["offline","error"].includes(ev.new_state);
+  box.append(el("div","incident"+(failure?"":" ok"),`${new Date(ev.created_at).toLocaleString(lang==="ja"?"ja-JP":"en-US")} ${failure?t("障害を検知","Incident detected"):t("復旧","Recovered")}`));
+ }
+ return box;
+}
 function render(services,checkedAt){
  const total=services.length,online=services.filter(s=>s.state==="online").length,issues=services.filter(s=>["error","offline","disconnected"].includes(s.state));
  $("stTotal").textContent=total;$("stOnline").textContent=online;$("stIssues").textContent=issues.length;
+ const measured=services.map(s=>s.response_ms).filter(v=>v!=null);
+ $("stAvg").textContent=measured.length?Math.round(measured.reduce((a,b)=>a+b,0)/measured.length)+" ms":"—";
+ const hist=lastData?lastData.history:null;
+ const main=hist&&hist["Makumabot"];
+ $("stUptimeLabel").textContent=t("稼働率（","Uptime (")+(period==="24h"?t("24時間","24h"):period==="7d"?t("7日間","7d"):t("30日間","30d"))+")";
+ $("stUptime").textContent=main?fmtPct(main.uptime[period].percent):"—";
  const when=checkedAt?new Date(checkedAt):new Date();
  $("stChecked").textContent=when.toLocaleTimeString(lang==="ja"?"ja-JP":"en-US",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
- $("updated").textContent=t("最終確認：","Last checked: ")+when.toLocaleString(lang==="ja"?"ja-JP":"en-US");
+ $("updated").textContent=t("最終確認：","Last checked: ")+when.toLocaleString(lang==="ja"?"ja-JP":"en-US")+"（"+ago(when.toISOString())+"）";
  const box=$("overall");box.className="overall "+(issues.length?"bad":online===total?"ok":"");
  $("headline").textContent=issues.length?t("一部サービスで問題を検知しています","Some services have issues"):online===total?t("すべて正常に稼働中","All systems operational"):t("状態を確認中","Checking status");
- $("summary").textContent=t(`稼働中 ${online} ／ 全 ${total} サービス`,`${online} of ${total} services operational`);
+ $("summary").textContent=t(`稼働中 ${online} ／ 全 ${total} サービス`,`${online} of ${total} services operational`)+(main&&main.uptime[period].percent!=null?t(` · 稼働率 ${fmtPct(main.uptime[period].percent)}`,` · uptime ${fmtPct(main.uptime[period].percent)}`):"");
  const panel=$("incidentPanel");panel.hidden=!issues.length;
  const list=$("incidentList");list.replaceChildren();
  for(const s of issues)list.append(el("p","",`${lang==="ja"?s.name:(s.name_en||s.name)}：${stateLabel(s.state)}`));
+ const openIds=new Set([...document.querySelectorAll(".svc details[open]")].map(d=>d.dataset.svc));
  const root=$("services");root.replaceChildren();
  services.forEach((s,i)=>{
   const card=el("article","svc");card.style.animationDelay=(i*0.04)+"s";
@@ -215,35 +300,53 @@ function render(services,checkedAt){
   fill.style.width=s.response_ms==null?"100%":Math.max(10,Math.min(100,100-s.response_ms/25))+"%";bar.append(fill);
   const meta=el("div","svc-meta");
   meta.append(el("span","",s.response_ms==null?t("応答時間：計測不可","Response: unavailable"):t("応答時間：約","Response: ~")+s.response_ms+" ms"));
+  const h=hist&&hist[HISTORY_OF[s.id]];
+  if(h&&h.uptime[period].percent!=null)meta.append(el("span","",t("稼働率 ","Uptime ")+fmtPct(h.uptime[period].percent)));
   if(s.detail)meta.append(el("span","",s.detail));
-  card.append(head,el("p","",lang==="ja"?desc[0]:desc[1]),bar,meta);
+  const details=el("details");details.dataset.svc=s.id;if(openIds.has(s.id))details.open=true;
+  details.append(el("summary","",t("詳しく見る","Details")),detailBlock(s,hist,lastData?lastData.events:[]));
+  card.append(head,el("p","",lang==="ja"?desc[0]:desc[1]),bar,meta,details);
   if(s.url){const a=el("a","open",t("開く →","Open →"));a.href=s.url;card.append(a)}
   root.append(card);
  });
 }
-const PUBLIC_NAMES={"MAKUMAKUBOTmini":"Makumabot","makuma-board":t("マクマ掲示板","Makuma board"),"MAKUMAKUBOT-status":"Makumabot Status","makumabot-redirect":t("旧URL転送","Legacy URL redirect")};
 function renderTimeline(events){
+ const all=(events||[]).filter(e=>PUBLIC_NAMES[e.service_name]&&(["offline","error"].includes(e.new_state)||e.new_state==="online"));
+ const names=[...new Set(all.map(e=>e.service_name))];
+ const filter=$("tlFilter");filter.replaceChildren();
+ for(const name of ["all",...names]){
+  const btn=el("button","",name==="all"?t("すべて","All"):publicName(name));btn.type="button";
+  btn.setAttribute("aria-pressed",String(tlService===name));
+  btn.onclick=()=>{tlService=name;if(lastData)renderTimeline(lastData.events)};
+  filter.append(btn);
+ }
  const root=$("timeline");root.replaceChildren();
- const rows=(events||[]).filter(e=>PUBLIC_NAMES[e.service_name]).slice(0,20);
- if(!rows.length){root.append(el("div","empty",t("最近の状態変化は記録されていません。","No recent status changes recorded.")));return}
+ const rows=all.filter(e=>tlService==="all"||e.service_name===tlService).slice(0,50);
+ if(!rows.length){root.append(el("div","empty",t("最近の障害・復旧は記録されていません。","No recent incidents or recoveries recorded.")));return}
+ let lastDay="";
  for(const ev of rows){
+  const when=new Date(ev.created_at);
+  const day=when.toLocaleDateString(lang==="ja"?"ja-JP":"en-US",{year:"numeric",month:"long",day:"numeric",weekday:"short"});
+  if(day!==lastDay){root.append(el("div","tl-day",day));lastDay=day}
   const failure=["offline","error"].includes(ev.new_state),recovery=ev.new_state==="online";
   const item=el("div","tl"+(failure?" failure":recovery?" recovery":""));
-  const body=el("div");body.append(el("b","",PUBLIC_NAMES[ev.service_name]),el("small","",recovery?t("稼働を再開しました","Recovered"):failure?t("停止または障害を検知しました","Outage or incident detected"):t("状態が変わりました","Status changed")));
-  item.append(el("time","",new Date(ev.created_at).toLocaleString(lang==="ja"?"ja-JP":"en-US")),el("i"),body);root.append(item);
+  const note=recovery?(ev.message&&ev.message.includes("復旧まで")?ev.message.replace("復旧を検知","").trim():t("稼働を再開しました","Recovered")):t("停止または障害を検知しました","Outage or incident detected");
+  const body=el("div");body.append(el("b","",publicName(ev.service_name)),el("small","",note));
+  item.append(el("time","",when.toLocaleTimeString(lang==="ja"?"ja-JP":"en-US",{hour:"2-digit",minute:"2-digit"})),el("i"),body);root.append(item);
  }
 }
 async function refresh(){
  try{
-  const [pr,br,er]=await Promise.all([fetch("/api/public-status",{cache:"no-store"}),fetch("/api/bot-status",{cache:"no-store"}),fetch("/api/events",{cache:"no-store"})]);
+  const [pr,br,er,hr]=await Promise.all([fetch("/api/public-status",{cache:"no-store"}),fetch("/api/bot-status",{cache:"no-store"}),fetch("/api/events",{cache:"no-store"}),fetch("/api/history",{cache:"no-store"}).catch(()=>null)]);
   const pub=await pr.json(),bots=await br.json(),ev=await er.json();
+  const hist=hr&&hr.ok?(await hr.json()).services:null;
   if(!pr.ok)throw new Error("unavailable");
   const bot=(bots.bots||[]).find(b=>b.id==="makumakubotmini")||{};
   const botSvc={id:"bot",icon:"bot",name:"Makumabot Bot",name_en:"Makumabot Bot",url:"https://makumabot.up.railway.app/invite",
    state:bot.state==="online"?"online":bot.state==="disconnected"?"disconnected":"checking",
    response_ms:bot.latency_ms??null,
-   detail:bot.last_seen?t("最終報告：","Last report: ")+new Date(bot.last_seen).toLocaleTimeString(lang==="ja"?"ja-JP":"en-US"):""};
-  lastData={services:[botSvc,...(pub.services||[])],checkedAt:pub.checked_at,events:ev.events||[],maintenance:pub.maintenance};
+   detail:bot.guild_count!=null?t(`導入 ${bot.guild_count} サーバー`,`${bot.guild_count} servers`):""};
+  lastData={services:[botSvc,...(pub.services||[])],checkedAt:pub.checked_at,events:ev.events||[],history:hist,bot,maintenance:pub.maintenance};
   render(lastData.services,lastData.checkedAt);renderTimeline(lastData.events);
   const m=$("maintenance");m.hidden=!pub.maintenance?.active;$("maintenanceText").textContent=pub.maintenance?.message||"";
  }catch(e){
@@ -256,8 +359,10 @@ function applyLang(){
  document.querySelectorAll("[data-ja]").forEach(n=>n.textContent=lang==="ja"?n.dataset.ja:n.dataset.en);
  $("langToggle").textContent=lang==="ja"?"EN":"日本語";
  $("themeToggle").textContent=document.body.classList.contains("light")?t("ダーク","Dark"):t("ライト","Light");
+ document.querySelectorAll("[data-period]").forEach(b=>{b.textContent=lang==="ja"?{"24h":"24時間","7d":"7日間","30d":"30日間"}[b.dataset.period]:{"24h":"24 hours","7d":"7 days","30d":"30 days"}[b.dataset.period]});
  if(lastData){render(lastData.services,lastData.checkedAt);renderTimeline(lastData.events)}
 }
+document.querySelectorAll("[data-period]").forEach(b=>b.onclick=()=>{period=b.dataset.period;document.querySelectorAll("[data-period]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));if(lastData)render(lastData.services,lastData.checkedAt)});
 $("themeToggle").onclick=()=>{document.body.classList.toggle("light");try{localStorage.setItem("mk-theme",document.body.classList.contains("light")?"light":"dark")}catch(e){}applyLang()};
 $("langToggle").onclick=()=>{lang=lang==="ja"?"en":"ja";try{localStorage.setItem("mk-lang",lang)}catch(e){}applyLang()};
 $("refreshBtn").onclick=refresh;
@@ -755,6 +860,132 @@ async def events():
     if rows is None:
         return JSONResponse({"events": [], "notice": "履歴データベースに接続できません"})
     return JSONResponse({"events": rows})
+
+
+# 公開ページで履歴を見せるサービス（Railwayサービス名）。
+# 内部サービス名や判定条件は公開しないため、ここで絞る。
+HISTORY_SERVICES = ("Makumabot", "MAKUMAKUBOT-status", "makumabot-redirect")
+_history_cache = {"at": 0.0, "data": None}
+
+
+def _history_sync():
+    """公開サービス分の稼働率・応答時間推移を既存サンプルから集計する。
+
+    稼働率の分母は「状態を確認できた時間」（online/offline/error）だけ。
+    unknown/deploying/sleeping の時間は分母に入れない（確認できなかった
+    時間を停止扱いにすると、実態より悪い数字になるため）。
+    新しいプローブは増やさず、記録済みサンプルの集計のみ。
+    """
+    if _db_conn is None:
+        return {}
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=30)
+    result = {}
+    with _db_lock:
+        states = {
+            r["service_name"]: r
+            for r in _db_conn.execute(
+                "SELECT service_id, service_name, state, updated_at FROM service_states"
+            ).fetchall()
+            if r["service_name"] in HISTORY_SERVICES
+        }
+        for name in HISTORY_SERVICES:
+            row = states.get(name)
+            if row is None:
+                continue
+            service_id = row["service_id"]
+            samples = []
+            for r in _db_conn.execute(
+                "SELECT state, response_ms, sampled_at FROM service_samples "
+                "WHERE service_id=? AND sampled_at >= ? ORDER BY sampled_at",
+                (service_id, since.isoformat()),
+            ).fetchall():
+                at = _parse_iso(r["sampled_at"])
+                if at is not None:
+                    samples.append((r["state"], r["response_ms"], at))
+            events = [
+                dict(r)
+                for r in _db_conn.execute(
+                    "SELECT previous_state, new_state, message, created_at FROM service_events "
+                    "WHERE service_id=? AND created_at >= ? ORDER BY created_at",
+                    (service_id, since.isoformat()),
+                ).fetchall()
+            ]
+
+            def uptime_for(days):
+                first = max(now - timedelta(days=days), samples[0][2]) if samples else now
+                known = 0.0
+                up = 0.0
+                for i, (state, _ms, at) in enumerate(samples):
+                    a = max(first, at)
+                    b = min(now, samples[i + 1][2] if i + 1 < len(samples) else now)
+                    if b <= a or state not in ("online", "offline", "error"):
+                        continue
+                    known += (b - a).total_seconds()
+                    if state == "online":
+                        up += (b - a).total_seconds()
+                return {
+                    "percent": round(up / known * 100, 2) if known >= 3600 else None,
+                    "known_hours": round(known / 3600, 1),
+                }
+
+            def buckets(hours, count):
+                out = []
+                start = now - timedelta(hours=hours * count)
+                for i in range(count):
+                    a = start + timedelta(hours=hours * i)
+                    b = a + timedelta(hours=hours)
+                    in_bucket = [(st, ms) for st, ms, at in samples if a <= at < b]
+                    known = [st for st, _ in in_bucket if st in ("online", "offline", "error")]
+                    measured = [ms for _st, ms in in_bucket if ms is not None]
+                    out.append({
+                        "t": a.isoformat(),
+                        "online_ratio": round(known.count("online") / len(known), 3) if known else None,
+                        "avg_ms": round(sum(measured) / len(measured)) if measured else None,
+                        "samples": len(in_bucket),
+                    })
+                return out
+
+            recent_ms = sorted(
+                ms for _st, ms, at in samples
+                if ms is not None and at >= now - timedelta(days=1)
+            )
+            incidents = [e for e in events if e["new_state"] in ("offline", "error")]
+            downtime_minutes = 0.0
+            failure_at = None
+            for e in events:
+                at = _parse_iso(e["created_at"])
+                if at is None:
+                    continue
+                if e["new_state"] in ("offline", "error") and failure_at is None:
+                    failure_at = at
+                elif e["new_state"] == "online" and failure_at is not None:
+                    downtime_minutes += max(0.0, (at - failure_at).total_seconds() / 60)
+                    failure_at = None
+            result[name] = {
+                "state": row["state"],
+                "state_since": row["updated_at"],
+                "uptime": {key: uptime_for(days) for key, days in (("24h", 1), ("7d", 7), ("30d", 30))},
+                "hourly": buckets(1, 24),
+                "daily": buckets(24, 30),
+                "response": {
+                    "avg_24h": round(sum(recent_ms) / len(recent_ms)) if recent_ms else None,
+                    "p95_24h": recent_ms[min(len(recent_ms) - 1, int(len(recent_ms) * 0.95))] if recent_ms else None,
+                },
+                "incidents_30d": len(incidents),
+                "downtime_30d_minutes": round(downtime_minutes),
+            }
+    return result
+
+
+@app.get("/api/history")
+async def history():
+    now = time.monotonic()
+    if _history_cache["data"] is not None and now - _history_cache["at"] < 300:
+        return JSONResponse(_history_cache["data"])
+    data = {"services": await asyncio.to_thread(_history_sync)}
+    _history_cache.update(at=time.monotonic(), data=data)
+    return JSONResponse(data)
 
 
 @app.post("/api/heartbeat/{bot_id}")

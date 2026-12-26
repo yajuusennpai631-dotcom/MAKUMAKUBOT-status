@@ -136,30 +136,54 @@ def _data(state="online"):
         {"id": "1", "name": "searxng", "state": state, "response_ms": None}]}]}
 
 
-def test_sample_thinning_and_no_wake_notice(monkeypatch):
-    conn = FakeConn(state="sleeping")
+def _init_db(tmp_path, monkeypatch, state):
+    monkeypatch.setenv("STATUS_DB_PATH", str(tmp_path / "status.db"))
+    app._db_init()
+    with app._db_lock:
+        app._db_conn.execute(
+            "INSERT INTO service_states VALUES(?,?,?,?,?)",
+            ("1", "p", "searxng", state, "2026-12-27T00:00:00+00:00"),
+        )
+        app._db_conn.commit()
+
+
+def test_sample_thinning_and_no_wake_notice(tmp_path, monkeypatch):
     notices = []
 
     async def fake_notice(*args):
         notices.append(args)
 
-    monkeypatch.setattr(app, "_db_pool", FakePool(conn))
     monkeypatch.setattr(app, "send_discord_notice", fake_notice)
-
+    _init_db(tmp_path, monkeypatch, "sleeping")
     asyncio.run(app.persist_events(_data(), record_sample=False))
-    assert not any("service_samples" in q for q in conn.executed)
+    with app._db_lock:
+        samples = app._db_conn.execute("SELECT COUNT(*) FROM service_samples").fetchone()[0]
+    assert samples == 0
     assert notices == []  # sleeping→online（起床）では通知しない
 
-    conn2 = FakeConn(state="error")
-    monkeypatch.setattr(app, "_db_pool", FakePool(conn2))
+    with app._db_lock:
+        app._db_conn.execute("UPDATE service_states SET state='error' WHERE service_id='1'")
+        app._db_conn.commit()
     asyncio.run(app.persist_events(_data(), record_sample=True))
-    assert any("INSERT INTO service_samples" in q for q in conn2.executed)
+    with app._db_lock:
+        samples = app._db_conn.execute("SELECT COUNT(*) FROM service_samples").fetchone()[0]
+    assert samples == 1
     assert len(notices) == 1  # error→online（復旧）は通知する
+    app._db_conn.close()
+    app._db_conn = None
 
 
-def test_cleanup_old_samples(monkeypatch):
-    conn = FakeConn()
-    monkeypatch.setattr(app, "_db_pool", FakePool(conn))
+def test_cleanup_old_samples(tmp_path, monkeypatch):
+    _init_db(tmp_path, monkeypatch, "online")
+    with app._db_lock:
+        app._db_conn.execute(
+            "INSERT INTO service_samples(service_id,state,response_ms,sampled_at) VALUES(?,?,?,?)",
+            ("1", "online", None, "2026-01-01T00:00:00+00:00"),
+        )
+        app._db_conn.commit()
     asyncio.run(app.cleanup_old_samples())
-    assert len(conn.executed) == 1
-    assert "DELETE FROM service_samples" in conn.executed[0]
+    with app._db_lock:
+        samples = app._db_conn.execute("SELECT COUNT(*) FROM service_samples").fetchone()[0]
+    assert samples == 0
+    app._db_conn.close()
+    app._db_conn = None
