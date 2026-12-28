@@ -19,3 +19,17 @@ def test_public_services_are_curated():
 def test_no_internal_sections_in_page():
     for word in ("知識データベース", "検索エンジン稼働状況", "PostgreSQL", "プロジェクト別"):
         assert word not in app.PAGE
+
+def test_offline_banner_still_image():
+    import asyncio, base64
+    # 障害パネルにバナー枠があり、通常時は画像を読み込まない（srcなし）
+    assert 'id="offlineBanner"' in app.PAGE
+    assert '<img id="offlineBanner" class="offline-banner" alt="MKSERVER OFFLINE" loading="lazy">' in app.PAGE
+    assert 'banner.src="/assets/offline.jpg"' in app.PAGE
+    # 静止画は軽い（GIF約1MBに対して約10KB）
+    raw = base64.b64decode(app._OFFLINE_JPG_B64)
+    assert raw[:2] == b"\xff\xd8"  # JPEG
+    assert len(raw) < 30_000
+    resp = asyncio.run(app.offline_banner())
+    assert resp.media_type == "image/jpeg"
+    assert resp.body == raw
