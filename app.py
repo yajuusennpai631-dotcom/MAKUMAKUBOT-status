@@ -98,6 +98,9 @@ SAMPLE_INTERVAL_SECONDS = 300
 # /api/uptime が参照するのは最大30日分。それより古いサンプルは消す。
 SAMPLE_RETENTION_DAYS = 35
 CLEANUP_INTERVAL_SECONDS = 86400
+# 一時確保とSQLiteページキャッシュをOSへ返す間隔。集計直後の山
+# （2026-12-28実測で最大約159MB）が長く残らないよう60秒にする。
+TRIM_INTERVAL_SECONDS = 60
 
 def _get_http_client():
     # 毎回 AsyncClient（SSLコンテキスト・接続プール）を作り直すと
@@ -798,7 +801,7 @@ async def monitor_loop():
             if now - last_cleanup_at >= CLEANUP_INTERVAL_SECONDS:
                 await cleanup_old_samples()
                 last_cleanup_at = now
-            if now - last_trim_at >= 300:
+            if now - last_trim_at >= TRIM_INTERVAL_SECONDS:
                 # 一時確保で膨らんだヒープを定期的に OS へ返す。
                 await asyncio.to_thread(_trim_memory)
                 last_trim_at = now
@@ -891,6 +894,8 @@ def _uptime_sync():
                     "coverage_hours": round(covered / 3600, 1),
                 }
             result[service_id] = values
+    # 集計で読んだSQLiteページキャッシュと一時確保をすぐOSへ返す。
+    _trim_memory()
     return result
 
 
@@ -1067,6 +1072,8 @@ def _history_sync():
                 "incidents_30d": incidents,
                 "downtime_30d_minutes": round(downtime_minutes),
             }
+    # 集計で読んだSQLiteページキャッシュと一時確保をすぐOSへ返す。
+    _trim_memory()
     return result
 
 @app.get("/api/history")

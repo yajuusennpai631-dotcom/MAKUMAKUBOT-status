@@ -70,6 +70,18 @@ def test_uptime_streaming_and_sqlite_pragmas(tmp_path, monkeypatch):
     app._db_conn = None
 
 
+def test_trim_interval_and_trim_after_aggregation(tmp_path, monkeypatch):
+    assert app.TRIM_INTERVAL_SECONDS == 60
+    _seed(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(app, "_trim_memory", lambda: calls.append(1))
+    app._uptime_sync()
+    app._history_sync()
+    assert len(calls) == 2
+    app._db_conn.close()
+    app._db_conn = None
+
+
 def test_no_asyncpg_dependency():
     root = pathlib.Path(__file__).resolve().parents[1]
     assert "asyncpg" not in (root / "app.py").read_text()
