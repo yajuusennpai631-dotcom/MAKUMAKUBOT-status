@@ -1,15 +1,65 @@
 import asyncio
+import ctypes
+import gc
 import hmac
 import os
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 
 import httpx
-import asyncpg
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+
+
+def _tune_malloc():
+    """glibc malloc のアリーナ肥大で RSS が戻らなくなるのを抑える。
+
+    集計はスレッドプールで走るため、スレッドごとにアリーナが増えると
+    一時確保したメモリが解放後もプロセスに残り続ける（2026-12-28 実測で
+    92MB→254MB）。環境変数を増やさず mallopt で同じ制限を掛ける。
+    M_ARENA_MAX=-8 / M_TRIM_THRESHOLD=-1 / M_MMAP_THRESHOLD=-3。
+    """
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+        libc.mallopt(-8, 2)        # アリーナは最大2つ
+        libc.mallopt(-1, 65536)    # 64KB 空いたら OS へ返す
+        libc.mallopt(-3, 65536)    # 64KB 以上は mmap（解放で即返却）
+        return libc
+    except Exception:
+        return None
+
+
+_LIBC = _tune_malloc()
+
+
+def _trim_memory():
+    gc.collect()
+    if _LIBC is not None:
+        try:
+            _LIBC.malloc_trim(0)
+        except Exception:
+            pass
+    if _db_conn is not None:
+        try:
+            with _db_lock:
+                _db_conn.execute("PRAGMA shrink_memory")
+        except Exception:
+            pass
+    # SQLite ファイルのページキャッシュはコンテナのメモリ計測に乗るため、
+    # 集計で読んだ分を定期的に手放す（汚れたページは落とされないので安全）。
+    try:
+        path = _db_path()
+        for candidate in (path, path + "-wal"):
+            fd = os.open(candidate, os.O_RDONLY)
+            try:
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            finally:
+                os.close(fd)
+    except Exception:
+        pass
 
 API_URL = "https://backboard.railway.com/graphql/v2"
 TOKEN = os.getenv("RAILWAY_TOKEN", "")
@@ -56,7 +106,7 @@ def _get_http_client():
     if _http_client is None or _http_client.is_closed:
         _http_client = httpx.AsyncClient(
             headers={"User-Agent": "MakumabotStatus/1.0"},
-            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+            limits=httpx.Limits(max_connections=10, max_keepalive_connections=2),
         )
     return _http_client
 
@@ -370,6 +420,18 @@ applyLang();refresh();setInterval(refresh,60000);
 </script></body></html>
 """.replace("__SUPPORT_INVITE_URL__", SUPPORT_INVITE_URL)
 
+async def _probe_head(client, url, timeout=5.0):
+    """応答の有無と速さだけ測る。本文はダウンロードしない。
+
+    以前は client.get で各サービスのトップページ全文を毎分落としており、
+    一時確保がアリーナに残って RSS 肥大の一因になっていた。
+    戻り値は (ステータスコード, 応答ms)。
+    """
+    started = time.perf_counter()
+    async with client.stream("GET", url, timeout=timeout, follow_redirects=True) as response:
+        return response.status_code, round((time.perf_counter() - started) * 1000)
+
+
 async def gql(client: httpx.AsyncClient, query: str, variables: dict | None = None):
     response = await client.post(
         API_URL,
@@ -461,9 +523,7 @@ async def fetch_status():
                 sleepable = service["name"] in SLEEPABLE_SERVICES
                 if domain and state == "online" and not sleepable:
                     try:
-                        started=time.perf_counter()
-                        await client.get("https://"+domain,timeout=5.0,follow_redirects=True)
-                        latency=round((time.perf_counter()-started)*1000)
+                        _code, latency = await _probe_head(client, "https://" + domain, timeout=5.0)
                     except Exception:
                         latency=None
                 return {"id": service["id"], "name": service["name"], "state": state, "response_ms": latency}
@@ -518,13 +578,11 @@ _public_cache = {"at": 0.0, "data": None}
 _public_lock = asyncio.Lock()
 
 async def _probe_public(client, service):
-    started = time.perf_counter()
     base = {k: service[k] for k in ("id", "icon", "name", "name_en", "url")}
     try:
-        response = await client.get(service["probe"], timeout=6.0, follow_redirects=True)
-        latency = round((time.perf_counter() - started) * 1000)
+        status_code, latency = await _probe_head(client, service["probe"], timeout=6.0)
         # 4xx は入口が応答している状態として扱う（MCPの405、認証必須の401など）。
-        state = "online" if response.status_code < 500 else "error"
+        state = "online" if status_code < 500 else "error"
         return {**base, "state": state, "response_ms": latency}
     except Exception:
         return {**base, "state": "error", "response_ms": None}
@@ -603,6 +661,12 @@ def _db_init():
     with _db_lock:
         _db_conn.executescript("""
             PRAGMA journal_mode=WAL;
+            PRAGMA cache_size=-512;
+            PRAGMA mmap_size=0;
+            PRAGMA temp_store=FILE;
+            PRAGMA synchronous=NORMAL;
+            PRAGMA journal_size_limit=1048576;
+            PRAGMA wal_autocheckpoint=100;
             CREATE TABLE IF NOT EXISTS service_states (
                 service_id TEXT PRIMARY KEY,
                 project_name TEXT NOT NULL,
@@ -628,53 +692,12 @@ def _db_init():
                 response_ms INTEGER,
                 sampled_at TEXT NOT NULL
             );
-            CREATE INDEX IF NOT EXISTS service_samples_service_time_idx ON service_samples(service_id, sampled_at DESC);
+            CREATE INDEX IF NOT EXISTS service_samples_cover_idx ON service_samples(service_id, sampled_at, state, response_ms);
+            DROP INDEX IF EXISTS service_samples_service_time_idx;
         """)
         _db_conn.commit()
     return path
 
-
-async def _migrate_from_postgres():
-    """初回だけ、旧Postgresの履歴をSQLiteへ移す。移行済みなら何もしない。"""
-    database_url = os.getenv("DATABASE_URL")
-    if not database_url or _db_conn is None:
-        return
-    with _db_lock:
-        existing = _db_conn.execute("SELECT COUNT(*) FROM service_samples").fetchone()[0]
-        existing += _db_conn.execute("SELECT COUNT(*) FROM service_events").fetchone()[0]
-    if existing:
-        return
-    try:
-        pool = await asyncpg.create_pool(database_url, min_size=1, max_size=1, command_timeout=30)
-    except Exception:
-        return
-    try:
-        async with pool.acquire() as conn:
-            states = await conn.fetch("SELECT service_id, project_name, service_name, state, updated_at FROM service_states")
-            events = await conn.fetch("SELECT service_id, project_name, service_name, previous_state, new_state, message, created_at FROM service_events ORDER BY created_at")
-            samples = await conn.fetch(
-                "SELECT service_id, state, response_ms, sampled_at FROM service_samples "
-                "WHERE sampled_at >= NOW() - ($1 || ' days')::interval ORDER BY sampled_at",
-                str(SAMPLE_RETENTION_DAYS),
-            )
-    except Exception:
-        return
-    finally:
-        await pool.close()
-    with _db_lock:
-        _db_conn.executemany(
-            "INSERT OR REPLACE INTO service_states VALUES(?,?,?,?,?)",
-            [(r["service_id"], r["project_name"], r["service_name"], r["state"], r["updated_at"].isoformat()) for r in states],
-        )
-        _db_conn.executemany(
-            "INSERT INTO service_events(service_id, project_name, service_name, previous_state, new_state, message, created_at) VALUES(?,?,?,?,?,?,?)",
-            [(r["service_id"], r["project_name"], r["service_name"], r["previous_state"], r["new_state"], r["message"], r["created_at"].isoformat()) for r in events],
-        )
-        _db_conn.executemany(
-            "INSERT INTO service_samples(service_id, state, response_ms, sampled_at) VALUES(?,?,?,?)",
-            [(r["service_id"], r["state"], r["response_ms"], r["sampled_at"].isoformat()) for r in samples],
-        )
-        _db_conn.commit()
 
 
 def _persist_events_sync(data, record_sample=True):
@@ -763,6 +786,7 @@ async def cleanup_old_samples():
 async def monitor_loop():
     last_sample_at = 0.0
     last_cleanup_at = 0.0
+    last_trim_at = 0.0
     while True:
         try:
             result = await fetch_status()
@@ -774,6 +798,10 @@ async def monitor_loop():
             if now - last_cleanup_at >= CLEANUP_INTERVAL_SECONDS:
                 await cleanup_old_samples()
                 last_cleanup_at = now
+            if now - last_trim_at >= 300:
+                # 一時確保で膨らんだヒープを定期的に OS へ返す。
+                await asyncio.to_thread(_trim_memory)
+                last_trim_at = now
             _cache.update(at=time.monotonic(), data=result)
         except Exception:
             pass
@@ -782,9 +810,13 @@ async def monitor_loop():
 @app.on_event("startup")
 async def startup():
     global _monitor_task
+    # DB アクセスは _db_lock で直列化されているため、スレッドを増やしても
+    # 速くならず malloc アリーナだけ増える。2本に絞る。
+    asyncio.get_running_loop().set_default_executor(
+        ThreadPoolExecutor(max_workers=2, thread_name_prefix="status-db")
+    )
     try:
         _db_init()
-        await _migrate_from_postgres()
     except Exception:
         pass
     _monitor_task = asyncio.create_task(monitor_loop())
@@ -800,42 +832,77 @@ async def shutdown():
         await _http_client.aclose()
 
 
+_uptime_cache = {"at": 0.0, "data": None}
+
+
 def _uptime_sync():
+    """全サービスの稼働率を、サンプルを全件保持せず1行ずつ集計する。
+
+    以前はサービスごとに30日分を fetchall してリスト化しており、
+    一時確保がアリーナに残って RSS 肥大の一因になっていた。
+    計算方法（分母は記録が始まってからの経過時間）は従来どおり。
+    """
     if _db_conn is None:
         return {}
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=30)).isoformat()
+    windows = (("24h", now - timedelta(days=1)),
+               ("7d", now - timedelta(days=7)),
+               ("30d", now - timedelta(days=30)))
     result = {}
     with _db_lock:
-        ids = [r["service_id"] for r in _db_conn.execute("SELECT DISTINCT service_id FROM service_samples").fetchall()]
+        ids = [r[0] for r in _db_conn.execute(
+            "SELECT DISTINCT service_id FROM service_samples")]
         for service_id in ids:
-            rows = _db_conn.execute(
-                "SELECT state, sampled_at FROM service_samples WHERE service_id=? AND sampled_at >= ? ORDER BY sampled_at",
+            first_at = None
+            prev_state = None
+            prev_at = None
+            up = {key: 0.0 for key, _ in windows}
+            cursor = _db_conn.execute(
+                "SELECT state, sampled_at FROM service_samples "
+                "WHERE service_id=? AND sampled_at >= ? ORDER BY sampled_at",
                 (service_id, since),
-            ).fetchall()
-            samples = [(r["state"], _parse_iso(r["sampled_at"])) for r in rows]
-            samples = [(state, at) for state, at in samples if at is not None]
-            if not samples:
+            )
+            for state, sampled_at in cursor:
+                at = _parse_iso(sampled_at)
+                if at is None:
+                    continue
+                if first_at is None:
+                    first_at = at
+                if prev_at is not None and prev_state == "online":
+                    for key, window_start in windows:
+                        a = max(window_start, first_at, prev_at)
+                        b = min(now, at)
+                        if b > a:
+                            up[key] += (b - a).total_seconds()
+                prev_state, prev_at = state, at
+            if first_at is None:
                 continue
+            if prev_state == "online":
+                for key, window_start in windows:
+                    a = max(window_start, first_at, prev_at)
+                    if now > a:
+                        up[key] += (now - a).total_seconds()
             values = {}
-            for key, days in (("24h", 1), ("7d", 7), ("30d", 30)):
-                first = max(now - timedelta(days=days), samples[0][1])
-                covered = max(0, (now - first).total_seconds())
-                up = 0.0
-                for i, (state, at) in enumerate(samples):
-                    a = max(first, at)
-                    b = min(now, samples[i + 1][1] if i + 1 < len(samples) else now)
-                    if b > a and state == "online":
-                        up += (b - a).total_seconds()
-                values[key] = {"percent": round(up / covered * 100, 2) if covered > 0 else None, "coverage_hours": round(covered / 3600, 1)}
+            for key, window_start in windows:
+                covered = max(0.0, (now - max(window_start, first_at)).total_seconds())
+                values[key] = {
+                    "percent": round(up[key] / covered * 100, 2) if covered > 0 else None,
+                    "coverage_hours": round(covered / 3600, 1),
+                }
             result[service_id] = values
     return result
 
 
 @app.get("/api/uptime")
 async def uptime():
-    return JSONResponse({"uptime": await asyncio.to_thread(_uptime_sync)})
-
+    # サンプル自体が5分間隔のため、集計結果も5分キャッシュで十分。
+    now = time.monotonic()
+    if _uptime_cache["data"] is not None and now - _uptime_cache["at"] < 300:
+        return JSONResponse(_uptime_cache["data"])
+    data = {"uptime": await asyncio.to_thread(_uptime_sync)}
+    _uptime_cache.update(at=time.monotonic(), data=data)
+    return JSONResponse(data)
 
 def _events_sync():
     if _db_conn is None:
@@ -875,18 +942,21 @@ def _history_sync():
     unknown/deploying/sleeping の時間は分母に入れない（確認できなかった
     時間を停止扱いにすると、実態より悪い数字になるため）。
     新しいプローブは増やさず、記録済みサンプルの集計のみ。
+    サンプルは全件保持せず1行ずつ集計する（一時確保で RSS が
+    膨らんだまま戻らなくなるのを防ぐため。計算方法は従来どおり）。
     """
     if _db_conn is None:
         return {}
     now = datetime.now(timezone.utc)
     since = now - timedelta(days=30)
+    known_states = ("online", "offline", "error")
     result = {}
     with _db_lock:
         states = {
             r["service_name"]: r
             for r in _db_conn.execute(
                 "SELECT service_id, service_name, state, updated_at FROM service_states"
-            ).fetchall()
+            )
             if r["service_name"] in HISTORY_SERVICES
         }
         for name in HISTORY_SERVICES:
@@ -894,89 +964,110 @@ def _history_sync():
             if row is None:
                 continue
             service_id = row["service_id"]
-            samples = []
-            for r in _db_conn.execute(
+            windows = (("24h", now - timedelta(days=1)),
+                       ("7d", now - timedelta(days=7)),
+                       ("30d", since))
+            known = {key: 0.0 for key, _ in windows}
+            up = {key: 0.0 for key, _ in windows}
+            # バケット集計: [サンプル数, 確認できた数, online数, 応答ms合計, 応答ms件数]
+            hourly_start = now - timedelta(hours=24)
+            daily_start = now - timedelta(hours=24 * 30)
+            hourly = [[0, 0, 0, 0, 0] for _ in range(24)]
+            daily = [[0, 0, 0, 0, 0] for _ in range(30)]
+            recent_ms = []
+            first_at = None
+            prev_state = None
+            prev_at = None
+
+            def add_interval(state, a_from, b_to):
+                if state not in known_states:
+                    return
+                for key, window_start in windows:
+                    a = max(window_start, first_at, a_from)
+                    b = min(now, b_to)
+                    if b > a:
+                        known[key] += (b - a).total_seconds()
+                        if state == "online":
+                            up[key] += (b - a).total_seconds()
+
+            cursor = _db_conn.execute(
                 "SELECT state, response_ms, sampled_at FROM service_samples "
                 "WHERE service_id=? AND sampled_at >= ? ORDER BY sampled_at",
                 (service_id, since.isoformat()),
-            ).fetchall():
-                at = _parse_iso(r["sampled_at"])
-                if at is not None:
-                    samples.append((r["state"], r["response_ms"], at))
-            events = [
-                dict(r)
-                for r in _db_conn.execute(
-                    "SELECT previous_state, new_state, message, created_at FROM service_events "
-                    "WHERE service_id=? AND created_at >= ? ORDER BY created_at",
-                    (service_id, since.isoformat()),
-                ).fetchall()
-            ]
-
-            def uptime_for(days):
-                first = max(now - timedelta(days=days), samples[0][2]) if samples else now
-                known = 0.0
-                up = 0.0
-                for i, (state, _ms, at) in enumerate(samples):
-                    a = max(first, at)
-                    b = min(now, samples[i + 1][2] if i + 1 < len(samples) else now)
-                    if b <= a or state not in ("online", "offline", "error"):
-                        continue
-                    known += (b - a).total_seconds()
-                    if state == "online":
-                        up += (b - a).total_seconds()
-                return {
-                    "percent": round(up / known * 100, 2) if known >= 3600 else None,
-                    "known_hours": round(known / 3600, 1),
-                }
-
-            def buckets(hours, count):
-                out = []
-                start = now - timedelta(hours=hours * count)
-                for i in range(count):
-                    a = start + timedelta(hours=hours * i)
-                    b = a + timedelta(hours=hours)
-                    in_bucket = [(st, ms) for st, ms, at in samples if a <= at < b]
-                    known = [st for st, _ in in_bucket if st in ("online", "offline", "error")]
-                    measured = [ms for _st, ms in in_bucket if ms is not None]
-                    out.append({
-                        "t": a.isoformat(),
-                        "online_ratio": round(known.count("online") / len(known), 3) if known else None,
-                        "avg_ms": round(sum(measured) / len(measured)) if measured else None,
-                        "samples": len(in_bucket),
-                    })
-                return out
-
-            recent_ms = sorted(
-                ms for _st, ms, at in samples
-                if ms is not None and at >= now - timedelta(days=1)
             )
-            incidents = [e for e in events if e["new_state"] in ("offline", "error")]
-            downtime_minutes = 0.0
-            failure_at = None
-            for e in events:
-                at = _parse_iso(e["created_at"])
+            for state, ms, sampled_at in cursor:
+                at = _parse_iso(sampled_at)
                 if at is None:
                     continue
-                if e["new_state"] in ("offline", "error") and failure_at is None:
+                if first_at is None:
+                    first_at = at
+                if prev_at is not None:
+                    add_interval(prev_state, prev_at, at)
+                for buckets, bucket_start, bucket_seconds in (
+                        (hourly, hourly_start, 3600), (daily, daily_start, 86400)):
+                    index = int((at - bucket_start).total_seconds() // bucket_seconds)
+                    if 0 <= index < len(buckets):
+                        bucket = buckets[index]
+                        bucket[0] += 1
+                        if state in known_states:
+                            bucket[1] += 1
+                            if state == "online":
+                                bucket[2] += 1
+                        if ms is not None:
+                            bucket[3] += ms
+                            bucket[4] += 1
+                if ms is not None and at >= now - timedelta(days=1):
+                    recent_ms.append(ms)
+                prev_state, prev_at = state, at
+            if prev_at is not None:
+                add_interval(prev_state, prev_at, now)
+            recent_ms.sort()
+
+            incidents = 0
+            downtime_minutes = 0.0
+            failure_at = None
+            for new_state, created_at in _db_conn.execute(
+                    "SELECT new_state, created_at FROM service_events "
+                    "WHERE service_id=? AND created_at >= ? ORDER BY created_at",
+                    (service_id, since.isoformat())):
+                if new_state in ("offline", "error"):
+                    incidents += 1
+                at = _parse_iso(created_at)
+                if at is None:
+                    continue
+                if new_state in ("offline", "error") and failure_at is None:
                     failure_at = at
-                elif e["new_state"] == "online" and failure_at is not None:
+                elif new_state == "online" and failure_at is not None:
                     downtime_minutes += max(0.0, (at - failure_at).total_seconds() / 60)
                     failure_at = None
+
+            def bucket_rows(buckets, bucket_start, bucket_hours):
+                return [{
+                    "t": (bucket_start + timedelta(hours=bucket_hours * i)).isoformat(),
+                    "online_ratio": round(b[2] / b[1], 3) if b[1] else None,
+                    "avg_ms": round(b[3] / b[4]) if b[4] else None,
+                    "samples": b[0],
+                } for i, b in enumerate(buckets)]
+
             result[name] = {
                 "state": row["state"],
                 "state_since": row["updated_at"],
-                "uptime": {key: uptime_for(days) for key, days in (("24h", 1), ("7d", 7), ("30d", 30))},
-                "hourly": buckets(1, 24),
-                "daily": buckets(24, 30),
+                "uptime": {
+                    key: {
+                        "percent": round(up[key] / known[key] * 100, 2) if known[key] >= 3600 else None,
+                        "known_hours": round(known[key] / 3600, 1),
+                    } for key, _ in windows
+                },
+                "hourly": bucket_rows(hourly, hourly_start, 1),
+                "daily": bucket_rows(daily, daily_start, 24),
                 "response": {
                     "avg_24h": round(sum(recent_ms) / len(recent_ms)) if recent_ms else None,
                     "p95_24h": recent_ms[min(len(recent_ms) - 1, int(len(recent_ms) * 0.95))] if recent_ms else None,
                 },
-                "incidents_30d": len(incidents),
+                "incidents_30d": incidents,
                 "downtime_30d_minutes": round(downtime_minutes),
             }
     return result
-
 
 @app.get("/api/history")
 async def history():

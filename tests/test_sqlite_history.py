@@ -5,8 +5,8 @@ import types
 
 
 def _load_app(tmp_path):
-    # httpx / asyncpg / fastapi が無い環境でも読み込めるよう最小スタブを入れる
-    for name in ("httpx", "asyncpg"):
+    # httpx / fastapi が無い環境でも読み込めるよう最小スタブを入れる
+    for name in ("httpx",):
         if name not in sys.modules:
             try:
                 importlib.import_module(name)

@@ -29,6 +29,20 @@ class FakeClient:
         FakeClient.probed.append(url)
         return FakeResponse()
 
+    def stream(self, method, url, **kwargs):
+        # プローブは本文を落とさず stream で応答だけ確認する
+        FakeClient.probed.append(url)
+        client = self
+
+        class Ctx:
+            async def __aenter__(self):
+                return FakeResponse()
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return Ctx()
+
 
 SERVICES = [
     ("1", "searxng", "searxng.example"),
